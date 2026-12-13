@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { config } from './config.js';
 import { rewriteManifest } from './manifest.js';
-import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolvePlaylist, type PlaylistTrack } from './netmirror.js';
+import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolvePlaylists, type PlaylistTrack } from './netmirror.js';
 import { gatewayCandidates, getGateway, saveGateway } from './store.js';
 import { mintToken, verifyToken } from './token.js';
 import { pickUA } from './uas.js';
@@ -32,6 +32,44 @@ function injectSubtitles(
       ? `${l.trimEnd()},SUBTITLES="subs"` : l);
   }
   return out.join('\n');
+}
+
+// Merge several rewritten master playlists (one per quality) into a single
+// master: dedupe EXT-X-MEDIA groups and variants (qualities overlap — the
+// "Full HD" source already carries the whole ladder), NAME each variant by
+// its resolution.
+function mergeMasters(masters: { rewritten: string }[]): string {
+  const media = new Map<string, string>();
+  const variants = new Map<string, [string, string]>();
+
+  for (const m of masters) {
+    const lines = m.rewritten.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i].trim();
+      if (l.startsWith('#EXT-X-MEDIA:')) {
+        const key = [
+          /TYPE=([A-Z]+)/.exec(l)?.[1], /GROUP-ID="([^"]*)"/.exec(l)?.[1],
+          /LANGUAGE="([^"]*)"/.exec(l)?.[1], /NAME="([^"]*)"/.exec(l)?.[1],
+        ].join('|');
+        if (!media.has(key)) media.set(key, l);
+      } else if (l.startsWith('#EXT-X-STREAM-INF')) {
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim().startsWith('#')) j++;
+        if (j >= lines.length || !lines[j].trim()) continue;
+        const res = /RESOLUTION=(\d+)x(\d+)/.exec(l);
+        const key = res ? `${res[1]}x${res[2]}` : (/BANDWIDTH=(\d+)/.exec(l)?.[1] ?? lines[j].trim());
+        if (variants.has(key)) { i = j; continue; }
+        const name = res && !/NAME=/i.test(l)
+          ? `${l},NAME="${res[2]}p"` : l;
+        variants.set(key, [name, lines[j].trim()]);
+        i = j;
+      }
+    }
+  }
+
+  const out = ['#EXTM3U', '#EXT-X-VERSION:3', ...media.values()];
+  for (const [inf, uri] of variants.values()) out.push(inf, uri);
+  return out.join('\n') + '\n';
 }
 
 export const proxy = Router();
@@ -221,28 +259,38 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
     ...(await gatewayCandidates()),
   ])].filter((g) => g && g !== session.origin);
 
-  let streamUrl: string | null = null;
-  let playlist: import('./netmirror.js').ResolvedPlaylist | null = null;
-  let r: import('axios').AxiosResponse | null = null;
+  // Each playlist.php source is a separate quality master (Full HD / Mid HD /
+  // Low HD). Fetch them all and merge into one master so players get every
+  // rendition in the quality selector.
+  let masters: { url: string; body: string; label?: string }[] = [];
+  let playlistTracks: PlaylistTrack[] = [];
   for (const gw of gateways) {
     session.gateway = gw;
-    const pl = await resolvePlaylist(session, gw, episodeId, token);
-    if (!pl) continue;
-    const rr = await client.get(pl.url, {
-      headers: upstreamHeaders(session, 'manifest', undefined, new URL(pl.url).hostname),
-    });
-    if (rr.status === 200) { streamUrl = pl.url; playlist = pl; r = rr; break; }
-    rr.data?.destroy?.();
+    const pls = await resolvePlaylists(session, gw, episodeId, token);
+    if (!pls.length) continue;
+    const fetched = await Promise.all(pls.map(async (pl) => {
+      const rr = await client.get(pl.url, {
+        headers: upstreamHeaders(session, 'manifest', undefined, new URL(pl.url).hostname),
+      });
+      if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
+      const body = String(rr.data ?? '');
+      return body.includes('#EXTM3U') ? { url: pl.url, body, label: pl.label } : null;
+    }));
+    const ok = fetched.filter((x): x is NonNullable<typeof x> => !!x);
+    if (ok.length) { masters = ok; playlistTracks = pls[0].tracks; break; }
   }
-  if (!streamUrl || !playlist || !r || r.status !== 200) {
+  if (!masters.length) {
     return res.status(502).json({ error: 'manifest_not_found' });
   }
   await saveGateway(session, session.gateway);
 
   const proxyBase = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
   const sessToken = mintToken(session.id);
-  let out = rewriteManifest(String(r.data ?? ''), streamUrl, proxyBase, sessToken);
-  out = injectSubtitles(out, playlist.tracks, session.gateway, proxyBase, sessToken);
+  const merged = mergeMasters(masters.map((m) => ({
+    ...m,
+    rewritten: rewriteManifest(m.body, m.url, proxyBase, sessToken),
+  })));
+  let out = injectSubtitles(merged, playlistTracks, session.gateway, proxyBase, sessToken);
 
   res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
   res.setHeader('Content-Length', Buffer.byteLength(out));

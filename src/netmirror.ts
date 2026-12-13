@@ -254,45 +254,60 @@ export interface PlaylistTrack {
 export interface ResolvedPlaylist {
   url: string;
   tracks: PlaylistTrack[];
+  label?: string;
+  def?: boolean;
 }
 
 // playlist.php returns a JW player playlist JSON whose sources[].file are the
 // real m3u8 URLs (relative to the gateway, carrying the `in` token) and whose
-// tracks[] carries captions (srt) + thumbnail vtt.
-export async function resolvePlaylist(
+// tracks[] carries captions (srt) + thumbnail vtt. Each source is one quality
+// (Full HD / Mid HD / Low HD) — its m3u8 is itself a master playlist.
+export async function resolvePlaylists(
   s: Session, gateway: string, episodeId: string, inToken: string,
-): Promise<ResolvedPlaylist | null> {
+): Promise<ResolvedPlaylist[]> {
   const plUrl = await resolveManifestUrl(s, gateway, episodeId, inToken);
-  if (!plUrl) return null;
+  if (!plUrl) return [];
 
   const r = await apiClient.get(plUrl, {
     headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
     responseType: 'text',
   });
-  if (r.status !== 200) return null;
+  if (r.status !== 200) return [];
 
   const text = String(r.data ?? '');
-  if (text.includes('#EXTM3U')) return { url: plUrl, tracks: [] };
+  if (text.includes('#EXTM3U')) return [{ url: plUrl, tracks: [] }];
 
   let arr: unknown;
-  try { arr = JSON.parse(text); } catch { return null; }
+  try { arr = JSON.parse(text); } catch { return []; }
   const list = (Array.isArray(arr) ? arr : [arr]) as {
-    sources?: { file?: string; default?: string | boolean }[];
+    sources?: { file?: string; default?: string | boolean; label?: string }[];
     tracks?: PlaylistTrack[];
   }[];
 
-  let fallback: string | null = null;
-  let tracks: PlaylistTrack[] = [];
+  const out: ResolvedPlaylist[] = [];
+  const seen = new Set<string>();
   for (const item of list) {
     for (const src of item.sources ?? []) {
       if (!src.file) continue;
       const abs = new URL(src.file, gateway).href;
-      if (src.default === 'true' || src.default === true) return { url: abs, tracks: item.tracks ?? [] };
-      fallback ??= abs;
+      if (seen.has(abs)) continue;
+      seen.add(abs);
+      out.push({
+        url: abs,
+        tracks: item.tracks ?? [],
+        label: src.label,
+        def: src.default === 'true' || src.default === true,
+      });
     }
-    tracks = item.tracks ?? tracks;
   }
-  return fallback ? { url: fallback, tracks } : null;
+  return out;
+}
+
+export async function resolvePlaylist(
+  s: Session, gateway: string, episodeId: string, inToken: string,
+): Promise<ResolvedPlaylist | null> {
+  const all = await resolvePlaylists(s, gateway, episodeId, inToken);
+  return all.find((p) => p.def) ?? all[0] ?? null;
 }
 
 export async function resolveStreamManifest(
