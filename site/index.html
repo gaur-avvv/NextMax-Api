@@ -186,11 +186,13 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
 }
 .row-empty { color: var(--muted); font-size: var(--step-small); padding: 20px clamp(20px,4vw,56px); }
 
-/* related strip under the player */
+/* related strip under the player — same row-head/card treatment as the
+   catalogue rows; zero side padding so cards align with the player edges */
 .related-row { margin-top: 18px; }
-.related-head { font-size: var(--step-small); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 0 clamp(20px,4vw,56px) 8px; }
-.related-scroll { display: flex; gap: 12px; overflow-x: auto; padding: 4px clamp(20px,4vw,56px) 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.related-scroll .card .ct .t { font-size: 11px; }
+.related-row .row-head { padding: 0; }
+.related-scroll { display: flex; gap: 14px; overflow-x: auto; padding: 14px 0 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.related-scroll .card { scroll-snap-align: start; }
+.related-scroll .card .ct .t { font-size: var(--step-small); }
 
 /* continue watching progress bar */
 .cw-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.18); z-index: 2; }
@@ -282,6 +284,35 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   .footer-grid { grid-template-columns: 1fr 1fr; }
   .band .sprocket { width: 30px; height: 15px; }
   .band { gap: 14px; }
+
+  /* mobile layout */
+  .hero { padding: 104px 16px 44px; gap: 24px; }
+  .hero-copy p { margin-top: 18px; }
+  .hero-actions { margin-top: 26px; gap: 10px; }
+  .btn { padding: 12px 20px; }
+  .now-line { gap: 10px; }
+  .pbar { gap: 8px; padding-top: 10px; }
+  .pbar select, .pbar button { padding: 8px 10px; }
+  #eps button { word-break: break-word; }
+  .card { flex-basis: clamp(104px, 30vw, 168px); }
+  .scroller, .row-head, .row-empty, .search-sec, .api-sec, .how-sec, .faq-sec {
+    padding-left: 16px; padding-right: 16px;
+  }
+  .related-row .row-head { padding: 0; }
+  .scroller, .related-scroll { padding-top: 14px; }
+  .row { margin-top: 36px; }
+  .nmProfileRow, #nmProfileRow, #nmOttRow { margin-top: 40px !important; }
+  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .api-table { min-width: 620px; }
+  .searchbox { flex-direction: column; }
+  .searchbox input { border-radius: 12px 12px 0 0; padding: 16px 18px; font-size: 1rem; }
+  .searchbox button { border-radius: 0 0 12px 12px; padding: 14px; }
+  .steps { margin-top: 32px; }
+  .step { gap: 14px; padding: 20px 0; }
+  .faq summary { font-size: var(--step-body); }
+  .mark-blocks { height: 11svh; }
+  footer { padding: 56px 16px 32px; }
+  .copy { flex-direction: column; gap: 6px; }
 }
 
 /* ---------- motion ---------- */
@@ -352,7 +383,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
     <div id="status">Pick a title below. The player is live.</div>
     <div id="eps"></div>
     <div id="relatedRow" class="related-row" hidden>
-      <div class="related-head">More like this</div>
+      <div class="row-head"><h2>More like this</h2></div>
       <div class="related-scroll" id="relatedScroll"></div>
     </div>
   </div>
@@ -434,6 +465,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 <section class="api-sec" id="api">
   <h2>One API. Every title.</h2>
   <p class="lead">The same catalogue that powers this page is available over plain HTTP. Resolve a title to a playable HLS stream, browse seasons and episodes, or pull the Netflix and trending rails — all JSON, all CORS-open.</p>
+  <div class="table-scroll">
   <table class="api-table">
     <thead><tr><th>Method</th><th>Endpoint</th><th>Returns</th></tr></thead>
     <tbody>
@@ -450,6 +482,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
       <tr><td class="m post">POST</td><td><code>/ingest</code></td><td class="d">Push a captured session (cookies + tokens) from the browser extension</td></tr>
     </tbody>
   </table>
+  </div>
 </section>
 
 <section class="how-sec">
@@ -1005,9 +1038,10 @@ async function nmPlayEpisode(it, season, episode) {
 // ---- continue watching + autoplay next episode ----
 const CW_KEY = 'nm.cw';
 const cwLoad = () => { try { return JSON.parse(localStorage.getItem(CW_KEY) || '[]'); } catch { return []; } };
-const cwKey = (c) => c.kind === 'nm'
-  ? `nm:${c.it.id}:${c.season ?? ''}:${c.episode ?? ''}`
-  : `tmdb:${c.r.tmdbId}:${c.season ?? ''}:${c.episode ?? ''}`;
+// One card per title: series/anime resume at the last-watched episode
+// (season/episode are stored on the entry) instead of flooding the row
+// with a card per episode.
+const cwKey = (c) => c.kind === 'nm' ? `nm:${c.it.id}` : `tmdb:${c.r.tmdbId}`;
 function cwRemove(key) {
   try { localStorage.setItem(CW_KEY, JSON.stringify(cwLoad().filter((x) => x.key !== key))); } catch {}
   renderContinue();
