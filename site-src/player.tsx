@@ -247,13 +247,6 @@ function Controls({ src, dims }) {
           <option value="high">High</option>
         </select>
       </label>
-      <button
-        type="button"
-        onClick={() => (window as any).dispatchEvent(new Event('nm:fetch-subs'))}
-        title="Fetch subtitles from OpenSubtitles"
-      >
-        Fetch OS subs
-      </button>
       <span id="stats">{dims}</span>
     </div>
   );

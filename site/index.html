@@ -595,12 +595,19 @@ const api = (path) => {
   const t = hashTok || localStorage.getItem('nm.token') || '';
   return `${path}${path.includes('?') ? '&' : '?'}${t ? `token=${encodeURIComponent(t)}` : ''}`;
 };
+const ERR_TEXT = {
+  no_session: 'no session — open this site with #<token> from the extension popup',
+  not_in_catalogue: 'not in catalogue yet — try another title',
+  not_found: 'title not found',
+  handshake_failed: 'stream handshake failed — retry or recapture session',
+  manifest_not_found: 'stream manifest not found upstream',
+  session_expired: 'session expired — recapture from the extension',
+  token_expired: 'session expired — recapture from the extension',
+};
 async function j(path) {
   const r = await fetch(api(path));
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error === 'no_session'
-    ? 'no session — open this site with #<token> from the extension popup'
-    : (d.error ?? `${r.status}`));
+  if (!r.ok) throw new Error(ERR_TEXT[d.error] ?? (d.error ?? `${r.status}`));
   return d;
 }
 const poster = (p) => p ? p.replace('/w185/', '/w342/') : null;
@@ -660,25 +667,6 @@ function onTimeUpdate() {
   if (cue) { subOverlay.textContent = cue.text; subOverlay.style.display = 'block'; }
   else subOverlay.style.display = 'none';
 }
-async function fetchOSSubs(lang = 'en') {
-  const c = window._ctx;
-  if (!c?.tmdbId) { status('OS subs need a TMDB title (search/rail items only).', 'dim'); return; }
-  status(`Fetching OpenSubtitles ${lang}…`);
-  const q = `/v1/subs/${c.tmdbId}?type=${c.type}&lang=${lang}` +
-    (c.type === 'tv' ? `&season=${c.season}&episode=${c.episode}` : '');
-  try {
-    const r = await fetch(api(q));
-    if (!r.ok) {
-      const d = await r.json().catch(() => ({}));
-      status(`OS subs: ${d.error ?? r.status}${d.error === 'opensubtitles_key_missing' ? ' - add OPENSUBTITLES_API_KEY to .env' : ''}`, 'err');
-      return;
-    }
-    window._osCues = parseVtt(await r.text());
-    status(`OS subs loaded: ${window._osCues.length} cues (${lang}).`, 'ok');
-  } catch (e) { status(`OS subs failed: ${e.message}`, 'err'); }
-}
-window.addEventListener('nm:fetch-subs', () => fetchOSSubs());
-
 function onPlayerError(e) {
   status(`Player error: ${e?.message ?? 'media download failed'}`, 'err');
 }
