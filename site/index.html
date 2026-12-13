@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NetMirror · Every film. One player.</title>
 <script>document.documentElement.classList.add('js');</script>
 <link rel="stylesheet" href="/player.css">
@@ -25,6 +25,14 @@
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
+/* No horizontal overflow — a stray wide element makes mobile browsers zoom
+   the whole page in, which is what "the site got bigger" was. */
+html, body { overflow-x: clip; }
+/* Kill the blue/grey flash mobile browsers paint over tapped buttons. */
+* { -webkit-tap-highlight-color: transparent; }
+button, a, .card, summary { -webkit-tap-highlight-color: transparent; }
+/* Stop double-tap zoom delays/zoom on controls. */
+button, a, input, select, .scroller, .card { touch-action: manipulation; }
 body {
   font-family: 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif;
   background: var(--bg); color: var(--ink);
@@ -152,7 +160,7 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
   min-height: 18px;
 }
 #status .err { color: #ff7a7a; }
-#eps { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-height: 220px; overflow: auto; }
+#eps { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-height: 220px; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 #eps button {
   text-align: left; background: var(--surface); color: var(--ink);
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
@@ -170,6 +178,7 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
 .scroller {
   display: flex; gap: 14px; overflow-x: auto; padding: 18px clamp(20px, 4vw, 56px) 8px;
   scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
 }
 .card {
   flex: 0 0 clamp(120px, 11vw, 168px); scroll-snap-align: start;
@@ -205,7 +214,7 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
    catalogue rows; zero side padding so cards align with the player edges */
 .related-row { margin-top: 18px; }
 .related-row .row-head { padding: 0; }
-.related-scroll { display: flex; gap: 14px; overflow-x: auto; padding: 14px 0 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.related-scroll { display: flex; gap: 14px; overflow-x: auto; padding: 14px 0 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--line) transparent; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .related-scroll .card { scroll-snap-align: start; }
 .related-scroll .card .ct .t { font-size: var(--step-small); }
 
@@ -325,7 +334,10 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   .scroller, .related-scroll { padding-top: 14px; }
   .row { margin-top: 36px; }
   .nmProfileRow, #nmProfileRow, #nmOttRow { margin-top: 40px !important; }
-  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  /* iOS force-zooms the page when a focused control is under 16px —
+     blanket-cover every form control so nothing can trigger it. */
+  input, select, textarea { font-size: 16px !important; }
   .api-table { min-width: 620px; }
   .searchbox { flex-direction: column; }
   .searchbox input { border-radius: 12px 12px 0 0; padding: 16px 18px; font-size: 1rem; }
