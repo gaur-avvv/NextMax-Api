@@ -548,14 +548,20 @@ for (const ch of NM) {
 }
 
 // ---- API helpers ----
+// Session token comes from the URL hash (#<token>) once, then persists in
+// localStorage so the deployed site keeps working without the hash.
+const hashTok = (location.hash || '').replace(/^#/, '');
+if (hashTok) localStorage.setItem('nm.token', hashTok);
 const api = (path) => {
-  const t = (location.hash || '').replace(/^#/, '');
+  const t = hashTok || localStorage.getItem('nm.token') || '';
   return `${path}${path.includes('?') ? '&' : '?'}${t ? `token=${encodeURIComponent(t)}` : ''}`;
 };
 async function j(path) {
   const r = await fetch(api(path));
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error ?? `${r.status}`);
+  if (!r.ok) throw new Error(d.error === 'no_session'
+    ? 'no session — open this site with #<token> from the extension popup'
+    : (d.error ?? `${r.status}`));
   return d;
 }
 const poster = (p) => p ? p.replace('/w185/', '/w342/') : null;

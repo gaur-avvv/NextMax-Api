@@ -16,7 +16,7 @@ function showStatus() {
     const age = s.lastCapture ? Math.round((Date.now() - s.lastCapture) / 60000) + 'm ago' : 'never';
     statusEl.textContent = `sid ${s.sid.slice(0, 8)}… · last capture ${age} · boundTo=${s.boundTo || '?'}`;
     if (s.token) {
-      const player = `${baseEl.value.replace(/\/$/, '')}/testing/index.html#${s.token}`;
+      const player = `${baseEl.value.replace(/\/$/, '')}/#${s.token}`;
       linkEl.innerHTML = `<a href="${player}" target="_blank">open player page →</a>`;
     }
   });

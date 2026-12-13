@@ -227,20 +227,27 @@ export interface HomeSection {
 // /pv/homepage.php?ott=<pv|nf|lg|dp> returns the storefront's own rows:
 // { slider: [...], post: [{ ids: "csv", cate: "Section name" }] }.
 export async function browseSections(s: Session, ott = 'pv'): Promise<HomeSection[]> {
-  return (await cached(`nm:sections:${s.origin}:${ott}`, 600, async () => {
-    const r = await apiClient.get(`${s.origin}/pv/homepage.php`, {
-      headers: headers(s),
-      params: { ott },
-    });
-    if (r.status !== 200) return null;
-    const rows = (r.data?.post ?? []) as { ids?: string; cate?: string }[];
-    const out: HomeSection[] = [];
-    for (const row of rows) {
-      const ids = String(row.ids ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-      if (ids.length) out.push({ name: row.cate?.trim() || 'More to watch', ids });
-    }
-    return out;
-  })) ?? [];
+  const key = `nm:sections:${s.origin}:${ott}`;
+  const hit = await kv.get(key).catch(() => null);
+  if (hit) {
+    const v = JSON.parse(hit) as HomeSection[] | null;
+    if (v?.length) return v;
+  }
+  const r = await apiClient.get(`${s.origin}/pv/homepage.php`, {
+    headers: headers(s),
+    params: { ott },
+  });
+  if (r.status !== 200) return [];
+  const rows = (r.data?.post ?? []) as { ids?: string; cate?: string }[];
+  const out: HomeSection[] = [];
+  for (const row of rows) {
+    const ids = String(row.ids ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (ids.length) out.push({ name: row.cate?.trim() || 'More to watch', ids });
+  }
+  // Only cache non-empty results — a transient upstream failure must not
+  // poison the row for the whole TTL.
+  if (out.length) await kv.set(key, JSON.stringify(out), 600).catch(() => {});
+  return out;
 }
 
 // episodes.php?s=<seasonPostId>&series=<seriesId>&t=<epoch>&page=<n> returns one
