@@ -55,10 +55,25 @@ nav {
 nav ul { display: flex; gap: 28px; list-style: none; }
 nav a { text-decoration: none; font-size: var(--step-small); color: var(--muted); }
 nav a:hover, nav a:focus-visible { color: var(--ink); }
+.nav-toggle {
+  display: none; background: none; border: 1px solid var(--line); border-radius: 8px;
+  color: var(--ink); font-size: 1.2rem; padding: 8px 12px; cursor: pointer;
+}
+@media (max-width: 720px) {
+  .nav-toggle { display: block; }
+  nav ul {
+    display: none; position: absolute; top: 100%; left: 0; right: 0;
+    flex-direction: column; gap: 0; padding: 8px 16px 16px;
+    background: rgba(13,12,16,.97); border-bottom: 1px solid var(--line);
+  }
+  nav.open ul { display: flex; }
+  nav ul li { border-bottom: 1px solid var(--line); }
+  nav ul li:last-child { border-bottom: 0; }
+  nav ul a { display: block; padding: 14px 4px; font-size: 1rem; color: var(--ink); }
+}
 nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-@media (max-width: 720px) { nav ul { display: none; } }
 
 /* ---------- hero ---------- */
 .hero {
@@ -292,7 +307,15 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   .btn { padding: 12px 20px; }
   .now-line { gap: 10px; }
   .pbar { gap: 8px; padding-top: 10px; }
-  .pbar select, .pbar button { padding: 8px 10px; }
+  .pbar select, .pbar button { padding: 10px 12px; font-size: 1rem; min-height: 44px; }
+  #eps { max-height: 180px; }
+  #eps button { padding: 12px; min-height: 44px; }
+  #eps select { font-size: 1rem !important; min-height: 44px; }
+  .row-head .btn, #nmProfileBtns button, #nmOttBtns button { min-height: 40px; }
+  .scroller { scrollbar-width: none; }
+  .scroller::-webkit-scrollbar { display: none; }
+  .related-scroll { scrollbar-width: none; }
+  .related-scroll::-webkit-scrollbar { display: none; }
   #eps button { word-break: break-word; }
   .card { flex-basis: clamp(104px, 30vw, 168px); }
   .scroller, .row-head, .row-empty, .search-sec, .api-sec, .how-sec, .faq-sec {
@@ -311,7 +334,8 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   .step { gap: 14px; padding: 20px 0; }
   .faq summary { font-size: var(--step-body); }
   .mark-blocks { height: 11svh; }
-  footer { padding: 56px 16px 32px; }
+  footer { padding: 56px 16px calc(32px + env(safe-area-inset-bottom)); }
+  nav { padding-top: calc(20px + env(safe-area-inset-top)); }
   .copy { flex-direction: column; gap: 6px; }
 }
 
@@ -355,6 +379,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
     <li><a href="#api">API</a></li>
     <li><a href="#faq">FAQ</a></li>
   </ul>
+  <button class="nav-toggle" id="navToggle" aria-label="Menu" aria-expanded="false">☰</button>
 </nav>
 
 <header class="hero" id="top">
@@ -546,6 +571,20 @@ for (const ch of NM) {
   b.style.height = 55 + ((ch.charCodeAt(0) * 37) % 45) + '%';
   $('markBlocks').appendChild(b);
 }
+
+// mobile nav toggle
+const navEl = document.querySelector('nav');
+const navToggle = $('navToggle');
+navToggle.onclick = () => {
+  const open = navEl.classList.toggle('open');
+  navToggle.setAttribute('aria-expanded', String(open));
+  navToggle.textContent = open ? '✕' : '☰';
+};
+navEl.querySelectorAll('ul a').forEach((a) => a.addEventListener('click', () => {
+  navEl.classList.remove('open');
+  navToggle.setAttribute('aria-expanded', 'false');
+  navToggle.textContent = '☰';
+}));
 
 // ---- API helpers ----
 // Session token comes from the URL hash (#<token>) once, then persists in
