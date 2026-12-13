@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { mapSource } from './omss.js';
+import { mapSource, reqBase } from './omss.js';
 import { browseHome, client, discoverGateway, gatewayPlayPage, mintInToken, modalInfo, postMeta, rawGet, resolveContent, resolveManifestUrl, resolveStreamManifest, search, seasonEpisodes } from './netmirror.js';
 import { kv } from './store.js';
 import { config, TTL } from './config.js';
@@ -77,7 +77,7 @@ api.get('/v1/trending', h(async (req, res) => {
 // Shared series-episode play resolution used by both TV play routes.
 async function tvEpisodePlay(
   s: Session, tmdbId: number, seasonQ: unknown, episodeQ: unknown,
-  platform: Platform, alias: string,
+  platform: Platform, alias: string, base: string,
 ): Promise<ReturnType<typeof mapSource> | { error: string; status: number }> {
   const meta = await tmdbMeta('tv', tmdbId);
   if (!meta) return { error: 'tmdb_not_found', status: 404 };
@@ -86,7 +86,7 @@ async function tvEpisodePlay(
   const detail = await postMeta(resolved.internalId, s);
   const ep = await findEpisode(s, resolved.internalId, detail, seasonQ, episodeQ);
   if (!ep) return { error: 'episode_not_found', status: 404 };
-  return mapSource(s, ep.id, detail?.hdsd ?? 'HD', platform, alias);
+  return mapSource(s, ep.id, detail?.hdsd ?? 'HD', platform, alias, base);
 }
 
 // Subtitle autofetch via OpenSubtitles (needs OPENSUBTITLES_API_KEY in .env).
@@ -122,7 +122,7 @@ api.get('/v1/tv/:tmdbId/play', h(async (req, res) => {
   if (!s) return noSession(res);
   const out = await tvEpisodePlay(
     s, Number(req.params.tmdbId),
-    req.query.season ?? '1', req.query.episode ?? '1', platform, alias,
+    req.query.season ?? '1', req.query.episode ?? '1', platform, alias, reqBase(req),
   );
   if ('error' in out) return res.status(out.status).json({ error: out.error });
   res.json(out);
@@ -134,7 +134,7 @@ api.get('/v1/tv/:tmdbId/seasons/:season/episodes/:episode', h(async (req, res) =
   const s = session(req);
   if (!s) return noSession(res);
   const out = await tvEpisodePlay(
-    s, Number(req.params.tmdbId), req.params.season, req.params.episode, platform, alias,
+    s, Number(req.params.tmdbId), req.params.season, req.params.episode, platform, alias, reqBase(req),
   );
   if ('error' in out) return res.status(out.status).json({ error: out.error });
   res.json(out);
@@ -209,7 +209,7 @@ api.get('/v1/movies/:tmdbId', h(async (req, res) => {
 
   const resolved = JSON.parse(hit) as { internalId: string };
   const detail = await postMeta(resolved.internalId, s);
-  res.json(mapSource(s, resolved.internalId, detail?.hdsd ?? 'HD', platform, alias));
+  res.json(mapSource(s, resolved.internalId, detail?.hdsd ?? 'HD', platform, alias, reqBase(req)));
 }));
 
 // TMDB-free resolve: /v1/play?title=...&year=...&type=movie|tv[&season=&episode=]
@@ -232,10 +232,10 @@ api.get('/v1/play', h(async (req, res) => {
   const ep = await findEpisode(s, resolved.internalId, detail, req.query.season, req.query.episode);
   if (req.query.type === 'tv' || detail?.type === 't') {
     if (!ep) return res.status(404).json({ error: 'episode_not_found' });
-    return res.json(mapSource(s, ep.id, detail?.hdsd ?? 'HD', platform, alias));
+    return res.json(mapSource(s, ep.id, detail?.hdsd ?? 'HD', platform, alias, reqBase(req)));
   }
 
-  res.json(mapSource(s, resolved.internalId, detail?.hdsd ?? 'HD', platform, alias));
+  res.json(mapSource(s, resolved.internalId, detail?.hdsd ?? 'HD', platform, alias, reqBase(req)));
 }));
 
 // Browse the site's own homepage rows (no TMDB needed). ?meta=1 enriches the
@@ -307,9 +307,9 @@ api.get('/v1/item/:id/play', h(async (req, res) => {
   if (d.type === 't') {
     const ep = await findEpisode(s, req.params.id, d, req.query.season, req.query.episode);
     if (!ep) return res.status(404).json({ error: 'episode_not_found' });
-    return res.json(mapSource(s, ep.id, d.hdsd ?? 'HD', platform, alias));
+    return res.json(mapSource(s, ep.id, d.hdsd ?? 'HD', platform, alias, reqBase(req)));
   }
-  res.json(mapSource(s, req.params.id, d.hdsd ?? 'HD', platform, alias));
+  res.json(mapSource(s, req.params.id, d.hdsd ?? 'HD', platform, alias, reqBase(req)));
 }));
 
 // Debug: raw mini-modal-info.php response for a catalogue id.

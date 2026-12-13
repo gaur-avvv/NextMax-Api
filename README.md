@@ -90,7 +90,7 @@ npm run browsers
 | Variable | Required | Description |
 |---|---|---|
 | `PORT` | no | Server port (default `3000`) |
-| `PUBLIC_BASE` | no | Public base URL used when generating stream/proxy links — set to your tunnel/domain in production |
+| `PUBLIC_BASE` | no | Fallback base URL for generated stream links — by default links are derived from the incoming request, so this is only needed to force a specific host |
 | `REDIS_URL` | no | Redis connection string; falls back to in-memory store |
 | `TMDB_API_KEY` | yes | TMDB API key for metadata/search/catalog endpoints |
 | `NM_ORIGIN` | no | Upstream origin (default `https://net11.cc`) |
@@ -150,7 +150,7 @@ Playback requires a live NetMirror session (cookies + `t_hash`). Two options:
 1. **Browser extension** — load `extension/` as an unpacked Chrome extension, browse `net*.cc`, and it pushes cookie/token changes to the adapter (`/ingest`). Set the adapter base URL in the popup (use your `PUBLIC_BASE` when deployed remotely).
 2. **Manual ingest** — `POST /ingest` with the captured cookie header and tokens (see `extension/capture.js` for the payload shape).
 
-Sessions refresh `t_hash` automatically via `p.php`; active sessions stay alive while in use.
+Sessions are persisted to `data/sessions.json` (gitignored) and mirrored to Redis when available, so restarts don't log you out. Sessions refresh `t_hash` automatically via `p.php`; active sessions stay alive while in use.
 
 ## Public exposure
 

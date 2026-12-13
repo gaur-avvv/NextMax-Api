@@ -239,7 +239,7 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   }
   await saveGateway(session, session.gateway);
 
-  const proxyBase = `${config.publicBase}/v1/proxy/netmirror`;
+  const proxyBase = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
   const sessToken = mintToken(session.id);
   let out = rewriteManifest(String(r.data ?? ''), streamUrl, proxyBase, sessToken);
   out = injectSubtitles(out, playlist.tracks, session.gateway, proxyBase, sessToken);

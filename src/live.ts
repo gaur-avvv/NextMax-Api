@@ -2,14 +2,28 @@ import type { Session } from './types.js';
 import { store } from './store.js';
 import { throttleNet } from './netmirror.js';
 import { pickUA } from './uas.js';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// Per-process primary store. Redis is a write-through backup so sessions survive
-// dev-server restarts; the jar still rotates in place on the live object.
+// Per-process primary store. data/sessions.json is a local fallback and Redis a
+// write-through backup, so sessions survive dev-server restarts; the jar still
+// rotates in place on the live object.
 const live = new Map<string, Session>();
 const RKEY = (id: string) => `nm:live:${id}`;
+const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const SESSION_FILE = join(DATA_DIR, 'sessions.json');
+
+function persist() {
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(SESSION_FILE, JSON.stringify([...live.values()]));
+  } catch {}
+}
 
 export const put = (s: Session) => {
   live.set(s.id, s);
+  persist();
   void store.set(RKEY(s.id), JSON.stringify(s), 3600).catch(() => {});
 };
 export const get = (id: string) => {
@@ -19,10 +33,19 @@ export const get = (id: string) => {
 };
 export const drop = (id: string) => {
   live.delete(id);
+  persist();
   void store.del(RKEY(id)).catch(() => {});
 };
 
-// Restore persisted sessions on boot (best-effort; Redis may be absent).
+// Restore persisted sessions on boot: local file first, then the Redis backup
+// (best-effort; both may be absent).
+try {
+  if (existsSync(SESSION_FILE)) {
+    for (const s of JSON.parse(readFileSync(SESSION_FILE, 'utf8')) as Session[]) {
+      if (s?.id && s.cookieJar) live.set(s.id, s);
+    }
+  }
+} catch {}
 void (async () => {
   try {
     const keys = await store.keys('nm:live:*');
