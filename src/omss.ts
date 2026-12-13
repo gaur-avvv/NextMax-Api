@@ -5,8 +5,10 @@ import type { Platform, Session } from './types.js';
 
 // Base URL derived from the incoming request — generated stream/proxy links
 // always match whatever host the client used (localhost, tunnel, domain).
-export const reqBase = (req: { protocol: string; host?: string }) =>
-  `${req.protocol}://${req.host}`;
+// NOTE: req.get('host') keeps the port; req.host/req.hostname strip it, which
+// would turn localhost:3000 into http://localhost (port 80) and break playback.
+export const reqBase = (req: { protocol: string; get: (name: string) => string | undefined }) =>
+  `${req.protocol}://${req.get('host')}`;
 
 export interface SourceResponse {
   id: string;

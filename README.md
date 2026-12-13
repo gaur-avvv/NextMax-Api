@@ -63,8 +63,17 @@ Get a free TMDB key at <https://www.themoviedb.org/settings/api>. Optional: `OPE
 
 ### Step 4 — Run
 
+Development (hot reload):
+
 ```bash
 npm run dev
+```
+
+Production (compile once, then serve):
+
+```bash
+npm run build
+npm start
 ```
 
 Open **http://localhost:3000** — the full website with the embedded player. The bench player is at `/testing/player.html`.
@@ -152,15 +161,60 @@ Playback requires a live NetMirror session (cookies + `t_hash`). Two options:
 
 Sessions are persisted to `data/sessions.json` (gitignored) and mirrored to Redis when available, so restarts don't log you out. Sessions refresh `t_hash` automatically via `p.php`; active sessions stay alive while in use.
 
-## Public exposure
+## Deploy
 
-For testing without a domain, run a Cloudflare quick tunnel:
+The adapter is a long-running Node server, so it needs a real host or tunnel — serverless platforms (Vercel, Netlify, Cloudflare Pages) won't work for playback.
+
+### Option A — Cloudflare named tunnel (free, keeps your PC as the host)
+
+Gives you a permanent `https://media.yourdomain.com` URL pointing at `localhost:3000`. Requires a domain on Cloudflare's free plan.
+
+```bash
+# 1. Install cloudflared
+#    Windows:  winget install Cloudflare.cloudflared
+#    macOS:    brew install cloudflared
+#    Linux:    https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+
+# 2. Log in (opens a browser — pick your domain)
+cloudflared tunnel login
+
+# 3. Create a named tunnel
+cloudflared tunnel create netmirror
+
+# 4. Route a hostname to it — creates the DNS record automatically
+cloudflared tunnel route dns netmirror media.yourdomain.com
+
+# 5. Create %USERPROFILE%\.cloudflared\config.yml (Windows) or ~/.cloudflared/config.yml:
+#    tunnel: <tunnel-id-from-step-3>
+#    credentials-file: <path>\.cloudflared\<tunnel-id>.json
+#    ingress:
+#      - hostname: media.yourdomain.com
+#        service: http://localhost:3000
+#      - service: http_status:404
+
+# 6. Run the tunnel (leave it running alongside the adapter)
+cloudflared tunnel run netmirror
+```
+
+Then set in `.env` and restart the adapter:
+
+```env
+PUBLIC_BASE=https://media.yourdomain.com
+```
+
+Point the browser extension's adapter URL at the same `PUBLIC_BASE` so captured sessions reach the deployed instance.
+
+### Option B — Quick tunnel (testing only)
 
 ```bash
 cloudflared tunnel --url http://localhost:3000
 ```
 
-Then set `PUBLIC_BASE=https://<tunnel-host>` in `.env` and restart — all generated stream URLs will be publicly reachable. Quick-tunnel URLs are ephemeral; use a named tunnel or a real host for production.
+Set `PUBLIC_BASE=https://<random>.trycloudflare.com` in `.env` and restart. The URL changes every run — fine for demos, not for production.
+
+### Option C — VPS / always-on host
+
+Any Linux box or container host works: `git clone`, `npm run setup`, set `.env`, `npm run build && npm start` under systemd/Docker/PM2. Set `PUBLIC_BASE` to the public URL and keep the server reachable on port 3000.
 
 ## Project layout
 
