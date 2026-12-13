@@ -183,7 +183,9 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
 .card {
   flex: 0 0 clamp(120px, 11vw, 168px); scroll-snap-align: start;
   cursor: pointer; text-decoration: none; color: inherit;
+  min-width: 0; /* long titles must ellipsize, not stretch the card */
 }
+.card .ct { min-width: 0; }
 .card .ph { position: relative; aspect-ratio: 2/3; border-radius: 10px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); }
 .card .ph.noimg { background: linear-gradient(160deg, #1c1a22, #0d0c10); }
 .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 18%; transition: transform .35s ease; }
@@ -333,7 +335,8 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   .related-row .row-head { padding: 0; }
   .scroller, .related-scroll { padding-top: 14px; }
   .row { margin-top: 36px; }
-  .nmProfileRow, #nmProfileRow, #nmOttRow { margin-top: 40px !important; }
+  .scroller, .related-scroll { align-items: flex-start; }
+  .nmProfileRow, #nmProfileRow { margin-top: 40px !important; }
   .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
   /* iOS force-zooms the page when a focused control is under 16px —
      blanket-cover every form control so nothing can trigger it. */
