@@ -20,15 +20,70 @@ Streams are sourced from the NetMirror catalogue (`net*.cc` gateways) using a se
 - A TMDB API key (free at themoviedb.org)
 - A captured NetMirror session (browser extension or `POST /ingest`)
 
-## Quick start
+## Quick start (any OS)
+
+Works on **Windows, macOS, and Linux**. You only need **Node.js 20+** — everything else is optional.
+
+### Step 1 — Install Node.js 20+
+
+Pick one:
+
+- **Windows**: download the LTS installer from <https://nodejs.org> (or `winget install OpenJS.NodeJS.LTS`)
+- **macOS**: `brew install node` (or the installer from <https://nodejs.org>)
+- **Linux**: use your package manager or [NodeSource](https://github.com/nodesource/distributions), e.g. Ubuntu/Debian: `curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs`
+- **Any OS with nvm**: `nvm install 20 && nvm use 20` (the repo ships a `.nvmrc`)
+
+Verify: `node --version` should print `v20.x` or higher.
+
+### Step 2 — Get the code and install
 
 ```bash
-npm install
-cp .env.example .env   # then fill in the values below
-npm run dev            # tsx watch on http://localhost:3000
+git clone https://github.com/gaur-avvv/NextMax-Api.git
+cd NextMax-Api
 ```
 
-Open `http://localhost:3000/` for the website, or `http://localhost:3000/testing/player.html` for the bench player.
+Then run the setup script for your OS — it checks Node, installs dependencies, and creates `.env`:
+
+| OS | Command |
+|---|---|
+| Windows (cmd) | `setup.bat` |
+| Windows (PowerShell) | `.\setup.ps1` |
+| macOS / Linux | `chmod +x setup.sh && ./setup.sh` |
+| **Any OS** | `npm run setup` |
+
+### Step 3 — Configure `.env`
+
+Open `.env` and set at minimum:
+
+```env
+TMDB_API_KEY=your_tmdb_key_here
+```
+
+Get a free TMDB key at <https://www.themoviedb.org/settings/api>. Optional: `OPENSUBTITLES_API_KEY` (subtitle autofetch), `REDIS_URL` (defaults to in-memory), `PUBLIC_BASE` (public URL when deployed).
+
+### Step 4 — Run
+
+```bash
+npm run dev
+```
+
+Open **http://localhost:3000** — the full website with the embedded player. The bench player is at `/testing/player.html`.
+
+### Step 5 — Capture a session (required for playback)
+
+Streams need a live NetMirror session:
+
+1. Load `extension/` in Chrome: `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select the `extension/` folder.
+2. Browse any `net*.cc` site — the extension pushes cookies/tokens to the adapter automatically (set the adapter base URL in its popup when remote).
+3. Or `POST /ingest` manually with the captured cookie header.
+
+### Optional — test tooling
+
+The Playwright-based `test-*.mjs` scripts need a one-time browser download:
+
+```bash
+npm run browsers
+```
 
 ### Environment variables (`.env`)
 
@@ -47,12 +102,14 @@ Open `http://localhost:3000/` for the website, or `http://localhost:3000/testing
 ## Commands
 
 ```bash
-npm run dev        # dev server with hot reload (tsx watch)
-npm run build      # compile TypeScript to dist/
-npm start          # run compiled server (node dist/server.js)
-npm run worker     # run the session worker (node dist/worker.js)
-node server.mjs    # legacy fixture server (testing/index.html)
-npm test           # node --test (see test/)
+npm run setup     # cross-platform setup (node check + npm install + .env)
+npm run dev       # dev server with hot reload (tsx watch)
+npm run build     # compile TypeScript to dist/
+npm start         # run compiled server (node dist/server.js)
+npm run worker    # run the session worker (node dist/worker.js)
+npm run browsers  # one-time Playwright Chromium download for test scripts
+node server.mjs   # legacy fixture server (testing/index.html)
+npm test          # node --test (see test/)
 ```
 
 ### Rebuild the React player

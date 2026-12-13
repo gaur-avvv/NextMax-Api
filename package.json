@@ -3,11 +3,16 @@
   "version": "1.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "worker": "node dist/worker.js",
-    "dev": "tsx watch src/server.ts"
+    "dev": "tsx watch src/server.ts",
+    "browsers": "playwright install chromium"
   },
   "dependencies": {
     "@videojs/hlsjs-video": "^10.9.0",

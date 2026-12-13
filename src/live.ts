@@ -1,5 +1,5 @@
 import type { Session } from './types.js';
-import { redis } from './store.js';
+import { store } from './store.js';
 import { throttleNet } from './netmirror.js';
 import { pickUA } from './uas.js';
 
@@ -10,7 +10,7 @@ const RKEY = (id: string) => `nm:live:${id}`;
 
 export const put = (s: Session) => {
   live.set(s.id, s);
-  void redis.set(RKEY(s.id), JSON.stringify(s), 'EX', 3600).catch(() => {});
+  void store.set(RKEY(s.id), JSON.stringify(s), 3600).catch(() => {});
 };
 export const get = (id: string) => {
   const s = live.get(id);
@@ -19,15 +19,15 @@ export const get = (id: string) => {
 };
 export const drop = (id: string) => {
   live.delete(id);
-  void redis.del(RKEY(id)).catch(() => {});
+  void store.del(RKEY(id)).catch(() => {});
 };
 
 // Restore persisted sessions on boot (best-effort; Redis may be absent).
 void (async () => {
   try {
-    const keys = await redis.keys('nm:live:*');
+    const keys = await store.keys('nm:live:*');
     for (const k of keys) {
-      const raw = await redis.get(k);
+      const raw = await store.get(k);
       if (!raw) continue;
       const s = JSON.parse(raw) as Session;
       if (s?.id && s.cookieJar) live.set(s.id, s);
