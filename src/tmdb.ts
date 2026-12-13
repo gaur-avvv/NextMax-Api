@@ -3,6 +3,19 @@ import { config } from './config.js';
 
 const api = axios.create({ baseURL: 'https://api.themoviedb.org/3', timeout: 10_000 });
 
+// Node's global agent reuses keep-alive sockets; when the peer closes an idle
+// connection first, the reused socket fails with ECONNRESET. Retry safe
+// methods once on transient socket errors.
+const RETRYABLE = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'ERR_SOCKET_CLOSED']);
+api.interceptors.response.use(undefined, async (err) => {
+  const cfg = err.config as (typeof err.config & { __retried?: boolean }) | undefined;
+  if (!cfg || cfg.__retried || !RETRYABLE.has(String(err.code)) ||
+      (cfg.method ?? 'get').toLowerCase() !== 'get') throw err;
+  cfg.__retried = true;
+  await new Promise((r) => setTimeout(r, 200 + Math.random() * 300));
+  return api.request(cfg);
+});
+
 export async function tmdbMeta(
   type: 'movie' | 'tv', id: number,
 ): Promise<{ title: string; year: number } | null> {

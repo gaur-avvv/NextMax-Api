@@ -86017,7 +86017,7 @@ var import_jsx_runtime114 = __toESM(require_jsx_runtime(), 1);
 var SUB_KINDS = /* @__PURE__ */ new Set(["subtitles", "captions"]);
 var SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 var SKIP_SEC = 10;
-var LS = { quality: "nm.pref.quality", audio: "nm.pref.audio", subs: "nm.pref.subs", rate: "nm.pref.rate" };
+var LS = { quality: "nm.pref.quality", audio: "nm.pref.audio", subs: "nm.pref.subs", rate: "nm.pref.rate", buffer: "nm.pref.buffer" };
 var lsGet = (k, d) => {
   try {
     return localStorage.getItem(k) ?? d;
@@ -86031,6 +86031,12 @@ var lsSet = (k, v) => {
   } catch {
   }
 };
+var BUFFER_PRESETS = {
+  low: { maxBufferLength: 10, maxMaxBufferLength: 30, backBufferLength: 20, maxBufferSize: 40 * 1024 * 1024 },
+  normal: { maxBufferLength: 30, maxMaxBufferLength: 120, backBufferLength: 60, maxBufferSize: 80 * 1024 * 1024 },
+  high: { maxBufferLength: 60, maxMaxBufferLength: 300, backBufferLength: 120, maxBufferSize: 160 * 1024 * 1024 }
+};
+var bufferConfig = () => BUFFER_PRESETS[lsGet(LS.buffer, "normal")] ?? BUFFER_PRESETS.normal;
 var trackLabel = (t) => t.label || t.language || t.id || "Track";
 var mediaEl = () => window.__nmVideo;
 function skip(sec) {
@@ -86238,6 +86244,25 @@ function Controls({ src, dims }) {
         }
       )
     ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime114.jsxs)("label", { children: [
+      "Buffer",
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime114.jsxs)(
+        "select",
+        {
+          defaultValue: lsGet(LS.buffer, "normal"),
+          onChange: (e) => {
+            lsSet(LS.buffer, e.target.value);
+          },
+          title: "Buffer preset \u2014 applies to the next stream",
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime114.jsx)("option", { value: "low", children: "Low" }),
+            /* @__PURE__ */ (0, import_jsx_runtime114.jsx)("option", { value: "normal", children: "Normal" }),
+            /* @__PURE__ */ (0, import_jsx_runtime114.jsx)("option", { value: "high", children: "High" })
+          ]
+        }
+      )
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime114.jsx)(
       "button",
       {
@@ -86252,11 +86277,15 @@ function Controls({ src, dims }) {
 }
 function App() {
   const [src, setSrc] = (0, import_react147.useState)("");
+  const [hlsCfg, setHlsCfg] = (0, import_react147.useState)(bufferConfig);
   const [dims, setDims] = (0, import_react147.useState)("");
   const videoRef = (0, import_react147.useRef)(null);
   const stageRef = (0, import_react147.useRef)(null);
   (0, import_react147.useEffect)(() => {
-    const h = (e) => setSrc(e.detail ?? "");
+    const h = (e) => {
+      setSrc(e.detail ?? "");
+      setHlsCfg(bufferConfig());
+    };
     window.addEventListener("nm:set-source", h);
     return () => window.removeEventListener("nm:set-source", h);
   }, []);
@@ -86274,7 +86303,12 @@ function App() {
       HlsJsVideo,
       {
         ref: videoRef,
-        src,
+        source: {
+          src,
+          type: "application/vnd.apple.mpegurl",
+          preferPlayback: "mse",
+          engine: { hlsJs: hlsCfg }
+        },
         playsInline: true,
         crossOrigin: "anonymous",
         onLoadedMetadata: (e) => {

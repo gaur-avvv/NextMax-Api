@@ -11,9 +11,18 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const SKIP_SEC = 10;
 
 // Persisted viewer preferences
-const LS = { quality: 'nm.pref.quality', audio: 'nm.pref.audio', subs: 'nm.pref.subs', rate: 'nm.pref.rate' };
+const LS = { quality: 'nm.pref.quality', audio: 'nm.pref.audio', subs: 'nm.pref.subs', rate: 'nm.pref.rate', buffer: 'nm.pref.buffer' };
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} };
+
+// hls.js buffer presets. Engine options are only read when the playback engine
+// is built, so a preset applies on the next source load — never mid-stream.
+const BUFFER_PRESETS = {
+  low:    { maxBufferLength: 10, maxMaxBufferLength: 30,  backBufferLength: 20,  maxBufferSize: 40 * 1024 * 1024 },
+  normal: { maxBufferLength: 30, maxMaxBufferLength: 120, backBufferLength: 60,  maxBufferSize: 80 * 1024 * 1024 },
+  high:   { maxBufferLength: 60, maxMaxBufferLength: 300, backBufferLength: 120, maxBufferSize: 160 * 1024 * 1024 },
+};
+const bufferConfig = () => BUFFER_PRESETS[lsGet(LS.buffer, 'normal')] ?? BUFFER_PRESETS.normal;
 
 const trackLabel = (t) => t.label || t.language || t.id || 'Track';
 const mediaEl = () => (window as any).__nmVideo as HTMLVideoElement | null;
@@ -222,6 +231,22 @@ function Controls({ src, dims }) {
           ))}
         </select>
       </label>
+      <label>
+        Buffer{' '}
+        <select
+          defaultValue={lsGet(LS.buffer, 'normal')}
+          onChange={(e) => {
+            lsSet(LS.buffer, e.target.value);
+            // Applies when the next stream loads — rebuilding the engine now
+            // would interrupt current playback.
+          }}
+          title="Buffer preset — applies to the next stream"
+        >
+          <option value="low">Low</option>
+          <option value="normal">Normal</option>
+          <option value="high">High</option>
+        </select>
+      </label>
       <button
         type="button"
         onClick={() => (window as any).dispatchEvent(new Event('nm:fetch-subs'))}
@@ -236,12 +261,16 @@ function Controls({ src, dims }) {
 
 function App() {
   const [src, setSrc] = useState('');
+  const [hlsCfg, setHlsCfg] = useState(bufferConfig);
   const [dims, setDims] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const h = (e: Event) => setSrc((e as CustomEvent<string>).detail ?? '');
+    const h = (e: Event) => {
+      setSrc((e as CustomEvent<string>).detail ?? '');
+      setHlsCfg(bufferConfig());
+    };
     window.addEventListener('nm:set-source', h);
     return () => window.removeEventListener('nm:set-source', h);
   }, []);
@@ -264,7 +293,12 @@ function App() {
         <VideoSkin style={{ display: 'block', width: '100%', aspectRatio: '16/9', background: '#000' }}>
           <HlsJsVideo
             ref={videoRef}
-            src={src}
+            source={{
+              src,
+              type: 'application/vnd.apple.mpegurl',
+              preferPlayback: 'mse',
+              engine: { hlsJs: hlsCfg },
+            }}
             playsInline
             crossOrigin="anonymous"
             onLoadedMetadata={(e: any) => {
