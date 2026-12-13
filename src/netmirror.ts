@@ -1,0 +1,367 @@
+import axios from 'axios';
+import http from 'node:http';
+import { ALLOWED_HOSTS, config } from './config.js';
+import { kv } from './store.js';
+import { pickUA } from './uas.js';
+import type { PlayMeta, Resolved, Session } from './types.js';
+
+const agent = new http.Agent({ keepAlive: true, maxSockets: 64 });
+
+export const client = axios.create({
+  httpAgent: agent,
+  timeout: 20_000,
+  maxRedirects: 3,
+  decompress: false,
+  validateStatus: () => true,
+});
+
+// The site rate-limits per IP and serves an "abuse" page when burst too hard.
+// All net*.cc API traffic goes through apiClient, whose requests are spaced
+// out on a single serialized queue. CDN fetches (proxy.ts) keep `client`.
+const NET_GAP_MS = 400;
+let chain: Promise<void> = Promise.resolve();
+let lastHit = 0;
+let backoffUntil = 0;
+let backoffMs = 60_000;
+export function throttleNet(): Promise<void> {
+  const run = chain.then(async () => {
+    const wait = Math.max(
+      NET_GAP_MS - (Date.now() - lastHit),
+      backoffUntil - Date.now(),
+    );
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastHit = Date.now();
+  });
+  chain = run.catch(() => {});
+  return run;
+}
+
+export const apiClient = axios.create({
+  httpAgent: agent,
+  timeout: 20_000,
+  maxRedirects: 3,
+  decompress: false,
+  validateStatus: () => true,
+});
+apiClient.interceptors.request.use(async (cfg) => {
+  await throttleNet();
+  return cfg;
+});
+apiClient.interceptors.response.use((r) => {
+  const head = typeof r.data === 'string' ? r.data.slice(0, 4000) : '';
+  if (r.status === 429 || /too many requests|stop abuse|wait few minutes/i.test(head)) {
+    // Adaptive backoff: pause all net*.cc calls, doubling on repeat offences
+    // up to 10 min. Resets after a clean response.
+    backoffUntil = Date.now() + backoffMs;
+    backoffMs = Math.min(backoffMs * 2, 600_000);
+    throw new Error(`upstream_rate_limited: backing off ${Math.round(backoffMs / 1000)}s`);
+  }
+  backoffMs = 60_000;
+  return r;
+});
+
+async function cached<T>(key: string, ttl: number, fn: () => Promise<T | null>): Promise<T | null> {
+  const hit = await kv.get(key).catch(() => null);
+  if (hit != null) return hit === 'null' ? null : (JSON.parse(hit) as T);
+  const v = await fn();
+  await kv.set(key, v == null ? 'null' : JSON.stringify(v), ttl).catch(() => {});
+  return v;
+}
+
+function headers(s: Session, extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    'User-Agent': pickUA(),
+    'Referer': `${s.origin}/home`,
+    'Origin': s.origin,
+    'Cookie': s.cookieJar,
+    'X-Requested-With': 'XMLHttpRequest',
+    // decompress:false on the client means compressed bodies arrive raw;
+    // identity keeps JSON/HTML endpoints parseable.
+    'Accept-Encoding': 'identity',
+    ...extra,
+  };
+}
+
+export async function search(title: string, s: Session): Promise<{ id: string; t: string }[]> {
+  const key = `nm:search:${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 80)}`;
+  return (await cached(key, 600, async () => {
+    const r = await apiClient.get(`${s.origin}/search.php`, {
+      headers: headers(s),
+      params: { s: title, t: s.epoch },
+    });
+    if (r.status !== 200) return null;
+    return (r.data?.searchResult ?? []) as { id: string; t: string }[];
+  })) ?? [];
+}
+
+export async function postMeta(id: string, s: Session): Promise<PlayMeta | null> {
+  return cached(`nm:post:${id}`, 1800, async () => {
+    const r = await apiClient.get(`${s.origin}/post.php`, {
+      headers: headers(s),
+      params: { id, t: s.epoch },
+    });
+    if (r.status !== 200 || !r.data || r.data.status !== 'y') return null;
+    return r.data as PlayMeta;
+  });
+}
+
+export async function mintInToken(s: Session, id: string, type: 'm' | 't'): Promise<string | null> {
+  const body = new URLSearchParams({ id, t_hash: s.tHash, type }).toString();
+  const r = await apiClient.post(`${s.origin}/play.php`, body, {
+    headers: headers(s, { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }),
+  });
+  if (r.status !== 200) return null;
+  const h = String(r.data?.h ?? '');
+  return h.startsWith('in=') ? h.slice(3) : null;
+}
+
+// /home HTML is needed by both browseHome and discoverGateway — cache it so
+// gateway discovery doesn't re-scrape the page on every play.
+async function homeHtml(s: Session): Promise<string> {
+  return (await cached(`nm:home:${s.origin}`, 300, async () => {
+    const r = await apiClient.get(`${s.origin}/home`, { headers: headers(s) });
+    return r.status === 200 ? String(r.data ?? '') : '';
+  })) ?? '';
+}
+
+// Mirror gateways verified to serve the same app (net77.cc responded like
+// net89.cc). Used as extra candidates when the discovered one is unhealthy
+// or rate-limited.
+export const KNOWN_GATEWAYS = ['https://net77.cc'];
+
+export async function discoverGateway(s: Session, episodeId: string, inToken: string): Promise<string> {
+  const html = await homeHtml(s);
+  const hits = [...html.matchAll(/https:\/\/(net\d+\.cc)\/play\.php/gi)].map((m) => `https://${m[1]}`);
+  const candidates = [...new Set([
+    ...hits,
+    ...KNOWN_GATEWAYS,
+    ...(await import('./store.js').then((m) => m.gatewayCandidates())),
+  ])];
+
+  for (const gw of [...new Set(candidates)]) {
+    if (await gatewayHealthy(s, gw, episodeId, inToken)) return gw;
+  }
+  return s.gateway;
+}
+
+async function gatewayHealthy(s: Session, gw: string, id: string, token: string): Promise<boolean> {
+  if (!ALLOWED_HOSTS.test(new URL(gw).hostname)) return false;
+  try {
+    const r = await apiClient.get(`${gw}/play.php`, {
+      headers: { ...headers(s), 'Referer': `${s.origin}/home` },
+      params: { id, in: token },
+    });
+    if (r.status !== 200) return false;
+    const html = String(r.data ?? '');
+    return /jwplayer|\.m3u8/i.test(html) && !/just a moment/i.test(html);
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveManifestUrl(
+  s: Session, gateway: string, episodeId: string, inToken: string,
+): Promise<string | null> {
+  const r = await apiClient.get(`${gateway}/play.php`, {
+    headers: { ...headers(s), 'Referer': `${s.origin}/home` },
+    params: { id: episodeId, in: inToken },
+  });
+  if (r.status !== 200) return null;
+  const html = String(r.data ?? '');
+
+  // The player builds: /playlist.php?id=<VideoID>&t=<data-title>&tm=<data-time>&h=<data-h>
+  const attr = (n: string) =>
+    html.match(new RegExp(`<body[^>]*\\b${n}="([^"]*)"`, 'i'))?.[1] ?? null;
+  const time = attr('data-time');
+  const h = attr('data-h');
+  const title = attr('data-title');
+  if (!time || !h || !title) return null;
+
+  const u = new URL('/playlist.php', gateway);
+  u.searchParams.set('id', episodeId);
+  u.searchParams.set('t', title);
+  u.searchParams.set('tm', time);
+  u.searchParams.set('h', h);
+  return u.href;
+}
+
+// Debug: raw GET against the origin with session headers — shows real status/body.
+export async function rawGet(path: string, s: Session) {
+  const r = await apiClient.get(`${s.origin}${path}`, {
+    headers: { ...headers(s), 'Accept-Encoding': 'identity' },
+  });
+  const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data, null, 2);
+  return { status: r.status, body: body.slice(0, 500_000) };
+}
+
+// Scrape the Netflix-style rows on /home: each card is
+// <div class="slider-item ... open-modal" data-post="ID"> … data-src="poster">
+// Cards carry no title (the site lazy-loads it via post.php on click), so
+// callers enrich via postMeta.
+export async function browseHome(s: Session) {
+  const html = await homeHtml(s);
+  if (!html) return [];
+  const items = new Map<string, { id: string; poster: string | null }>();
+  const cardRe = /<div class="slider-item[^"]*" data-post="(\d+)"([\s\S]{0,3000}?)(?=<div class="slider-item|$)/g;
+  for (const m of html.matchAll(cardRe)) {
+    const [, id, block] = m;
+    if (items.has(id)) continue;
+    const poster = block.match(/data-src="(https:[^"]+)"/)?.[1] ?? null;
+    items.set(id, { id, poster });
+  }
+  return [...items.values()];
+}
+
+// episodes.php?s=<seasonPostId>&series=<seriesId>&t=<epoch>&page=<n> returns one
+// page of a season's episodes; page while nextPageShow=="1".
+export async function seasonEpisodes(
+  s: Session, seriesId: string, seasonId: string,
+): Promise<{ id: string; t: string; s: string; ep: string }[]> {
+  const key = `nm:eps:${seriesId}:${seasonId}`;
+  return (await cached(key, 3600, async () => {
+    const out: { id: string; t: string; s: string; ep: string }[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const r = await apiClient.get(`${s.origin}/episodes.php`, {
+        headers: headers(s),
+        params: { s: seasonId, series: seriesId, t: s.epoch, page },
+      });
+      if (r.status !== 200) break;
+      const eps = (r.data?.episodes ?? []) as typeof out;
+      out.push(...eps.filter((e) => e?.id));
+      if (String(r.data?.nextPageShow) !== '1' || !r.data?.nextPage) break;
+    }
+    return out;
+  })) ?? [];
+}
+
+// Diagnostic: raw fetch of the modal metadata endpoint seen in the page's inline JS.
+export async function modalInfo(id: string, s: Session) {
+  const r = await apiClient.get(`${s.origin}/mini-modal-info.php`, {
+    headers: { ...headers(s), 'Accept-Encoding': 'identity' },
+    params: { id },
+  });
+  const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data, null, 2);
+  return { status: r.status, body };
+}
+
+export interface PlaylistTrack {
+  kind?: string;
+  file?: string;
+  label?: string;
+  language?: string;
+}
+
+export interface ResolvedPlaylist {
+  url: string;
+  tracks: PlaylistTrack[];
+}
+
+// playlist.php returns a JW player playlist JSON whose sources[].file are the
+// real m3u8 URLs (relative to the gateway, carrying the `in` token) and whose
+// tracks[] carries captions (srt) + thumbnail vtt.
+export async function resolvePlaylist(
+  s: Session, gateway: string, episodeId: string, inToken: string,
+): Promise<ResolvedPlaylist | null> {
+  const plUrl = await resolveManifestUrl(s, gateway, episodeId, inToken);
+  if (!plUrl) return null;
+
+  const r = await apiClient.get(plUrl, {
+    headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
+    responseType: 'text',
+  });
+  if (r.status !== 200) return null;
+
+  const text = String(r.data ?? '');
+  if (text.includes('#EXTM3U')) return { url: plUrl, tracks: [] };
+
+  let arr: unknown;
+  try { arr = JSON.parse(text); } catch { return null; }
+  const list = (Array.isArray(arr) ? arr : [arr]) as {
+    sources?: { file?: string; default?: string | boolean }[];
+    tracks?: PlaylistTrack[];
+  }[];
+
+  let fallback: string | null = null;
+  let tracks: PlaylistTrack[] = [];
+  for (const item of list) {
+    for (const src of item.sources ?? []) {
+      if (!src.file) continue;
+      const abs = new URL(src.file, gateway).href;
+      if (src.default === 'true' || src.default === true) return { url: abs, tracks: item.tracks ?? [] };
+      fallback ??= abs;
+    }
+    tracks = item.tracks ?? tracks;
+  }
+  return fallback ? { url: fallback, tracks } : null;
+}
+
+export async function resolveStreamManifest(
+  s: Session, gateway: string, episodeId: string, inToken: string,
+): Promise<string | null> {
+  return (await resolvePlaylist(s, gateway, episodeId, inToken))?.url ?? null;
+}
+
+// Debug: fetch the gateway play.php page and return status + body snippet.
+export async function gatewayPlayPage(
+  s: Session, gateway: string, episodeId: string, inToken: string,
+) {
+  const r = await apiClient.get(`${gateway}/play.php`, {
+    headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
+    params: { id: episodeId, in: inToken },
+  });
+  const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data);
+  const m3u8 = [...body.matchAll(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/gi)].map((m) => m[0]);
+  const phpRefs = [...new Set([...body.matchAll(/[\w./-]+\.php[^"'\s\\]*/gi)].map((m) => m[0]))].slice(0, 30);
+  const si = body.indexOf('.setup(');
+  const setupCtx = si >= 0 ? body.slice(si, si + 3000) : null;
+  const ctxFor = (name: string) => {
+    const i = body.indexOf(name);
+    return i >= 0 ? body.slice(Math.max(0, i - 120), i + 300).replace(/\s+/g, ' ') : null;
+  };
+  const vars = {
+    VideoID: ctxFor('VideoID'), gettitle: ctxFor('gettitle'),
+    t: ctxFor('var t'), hh: ctxFor('hh'),
+  };
+  return { status: r.status, m3u8, phpRefs, vars, setupCtx, body: body.slice(0, 8000) };
+}
+
+export async function resolveContent(
+  title: string, year: number, type: 'movie' | 'tv', s: Session,
+): Promise<Resolved | null> {
+  const results = await search(title, s);
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+  let best: { id: string; t: string } | null = null;
+  let score = 0;
+  for (const r of results) {
+    const a = norm(r.t);
+    const b = norm(title);
+    const d = levenshtein(a, b) / Math.max(a.length, b.length, 1);
+    if (1 - d > score) { score = 1 - d; best = r; }
+  }
+  if (!best || score < 0.85) return null;
+
+  const meta = await postMeta(best.id, s);
+  if (!meta || meta.type !== (type === 'movie' ? 'm' : 't')) return null;
+  if (meta.year && Math.abs(Number(meta.year) - year) > 1) return null;
+
+  return { internalId: best.id, type: meta.type };
+}
+
+export function levenshtein(a: string, b: string): number {
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+export function proxyBase(): string {
+  return `${config.publicBase}/v1/proxy/netmirror`;
+}

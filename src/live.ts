@@ -1,0 +1,90 @@
+import type { Session } from './types.js';
+import { redis } from './store.js';
+import { throttleNet } from './netmirror.js';
+import { pickUA } from './uas.js';
+
+// Per-process primary store. Redis is a write-through backup so sessions survive
+// dev-server restarts; the jar still rotates in place on the live object.
+const live = new Map<string, Session>();
+const RKEY = (id: string) => `nm:live:${id}`;
+
+export const put = (s: Session) => {
+  live.set(s.id, s);
+  void redis.set(RKEY(s.id), JSON.stringify(s), 'EX', 3600).catch(() => {});
+};
+export const get = (id: string) => {
+  const s = live.get(id);
+  if (s) s.mintedAt = Date.now(); // last-seen; keeps active sessions alive
+  return s;
+};
+export const drop = (id: string) => {
+  live.delete(id);
+  void redis.del(RKEY(id)).catch(() => {});
+};
+
+// Restore persisted sessions on boot (best-effort; Redis may be absent).
+void (async () => {
+  try {
+    const keys = await redis.keys('nm:live:*');
+    for (const k of keys) {
+      const raw = await redis.get(k);
+      if (!raw) continue;
+      const s = JSON.parse(raw) as Session;
+      if (s?.id && s.cookieJar) live.set(s.id, s);
+    }
+  } catch {}
+})();
+
+export const latest = (): Session | undefined => {
+  let best: Session | undefined;
+  for (const s of live.values()) if (!best || s.mintedAt > best.mintedAt) best = s;
+  return best;
+};
+
+function mergeCookies(jar: string, patch: Record<string, string>): string {
+  const map = new Map<string, string>();
+  for (const part of jar.split(';')) {
+    const [k, ...rest] = part.trim().split('=');
+    if (k) map.set(k, rest.join('='));
+  }
+  for (const [k, v] of Object.entries(patch)) map.set(k, v);
+  return [...map].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+// Rotates t_hash/t_hash_p via p.php from the server's own egress IP, then swaps
+// the jar in place. Older tokens still resolve because they only carry the sid.
+export async function refreshSession(s: Session): Promise<Session> {
+  await throttleNet();
+  const r = await fetch(`${s.origin}/p.php`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Referer': `${s.origin}/home`,
+      'User-Agent': pickUA(),
+      'Cookie': s.cookieJar,
+    },
+    // Site JS posts {hash: t_hash} to rotate; r=n kept as fallback param.
+    body: `r=n&hash=${encodeURIComponent(s.tHash)}`,
+  });
+
+  const patch: Record<string, string> = {};
+  for (const c of r.headers.getSetCookie()) {
+    const [pair] = c.split(';');
+    const i = pair.indexOf('=');
+    if (i < 0) continue;
+    const name = pair.slice(0, i).trim();
+    const value = pair.slice(i + 1).trim();
+    if (name === 't_hash') { s.tHash = value; patch.t_hash = value; }
+    if (name === 't_hash_p') { s.tHashP = value; patch.t_hash_p = value; }
+  }
+  if (Object.keys(patch).length) s.cookieJar = mergeCookies(s.cookieJar, patch);
+  s.mintedAt = Date.now();
+  put(s);
+  return s;
+}
+
+setInterval(() => {
+  const cutoff = Date.now() - 30 * 60_000;
+  for (const [id, s] of live) if (s.mintedAt < cutoff) drop(id);
+}, 5 * 60_000).unref();

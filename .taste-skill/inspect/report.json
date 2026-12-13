@@ -1,0 +1,1347 @@
+{
+ "url": "https://except-reasoning-languages-accepting.trycloudflare.com/",
+ "at": "2026-12-12T14:18:04.949Z",
+ "allow": [],
+ "viewports": [
+  {
+   "width": 1440,
+   "height": 900,
+   "load": "load",
+   "screens": 8,
+   "filled": [
+    0.48,
+    0.56,
+    0.33,
+    0.68,
+    0.6,
+    0.59,
+    0.59,
+    0.44
+   ],
+   "motion": {
+    "elements": 58,
+    "css": 4,
+    "transitions": 54,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 1440,
+     "h": 900
+    },
+    "page": {
+     "height": 6378,
+     "screens": 7.1,
+     "words": 695,
+     "img": 60,
+     "video": 0,
+     "canvas": 0,
+     "svg": 0,
+     "sections": 7,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 0,
+     "uiAbuse": false,
+     "realPictures": 36,
+     "videoCount": 0,
+     "uiPictures": 0,
+     "pictureSamples": [
+      "jzPwsojjFStf5lR5Nm07w2hH56G.jpg",
+      "4JUv2TCQ8nOE5joqLvmBc4KTv9.jpg",
+      "9l1NuFjel2j89hiuiJbsxfblqjy.jpg",
+      "snFM00mpNAfUzUtkdEW0uDEvXA0.jpg",
+      "ifYDZkr2qkHFz87TNVvlxajOxl5.jpg",
+      "3fyvYNmYKlMBscYnmlMJ5BaXyAQ.jpg",
+      "5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+      "bjiS5ipwxb9JFy3XRRN4OAilSeX.jpg"
+     ],
+     "blendText": 0,
+     "sideScrollers": 3,
+     "brokenImages": [],
+     "emoji": []
+    },
+    "hero": {
+     "text": "Every film. One player.",
+     "words": 4,
+     "chars": 23,
+     "lines": 2,
+     "size": 92.2,
+     "vw": 6.4,
+     "font": "Hanken Grotesk",
+     "weight": 500,
+     "tracking": -0.05,
+     "leading": 0.95,
+     "upper": false,
+     "italic": false,
+     "mono": false,
+     "align": "left",
+     "position": "left",
+     "widthRatio": 0.37,
+     "top": 269,
+     "tag": "h1",
+     "kind": "heading"
+    },
+    "h1": {
+     "text": "Every film. One player.",
+     "words": 4,
+     "lines": 2,
+     "size": 92.2,
+     "font": "Hanken Grotesk"
+    },
+    "headings": [
+     {
+      "text": "Every film. One player.",
+      "words": 4,
+      "chars": 23,
+      "lines": 2,
+      "size": 92.2,
+      "vw": 6.4,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 0.95,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.37,
+      "top": 269,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Trending this week",
+      "words": 3,
+      "chars": 18,
+      "lines": 1,
+      "size": 31.7,
+      "vw": 2.2,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 1.45,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.17,
+      "top": 1018,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Netflix films",
+      "words": 2,
+      "chars": 13,
+      "lines": 1,
+      "size": 31.7,
+      "vw": 2.2,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 1.45,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.11,
+      "top": 1531,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Netflix series",
+      "words": 2,
+      "chars": 14,
+      "lines": 1,
+      "size": 31.7,
+      "vw": 2.2,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 1.45,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.12,
+      "top": 2134,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Find your next film.",
+      "words": 4,
+      "chars": 20,
+      "lines": 1,
+      "size": 64,
+      "vw": 4.4,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 2779,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "One API. Every title.",
+      "words": 4,
+      "chars": 21,
+      "lines": 1,
+      "size": 64,
+      "vw": 4.4,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 3202,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "From title to picture in four hops.",
+      "words": 7,
+      "chars": 35,
+      "lines": 1,
+      "size": 64,
+      "vw": 4.4,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 4193,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Questions, answered.",
+      "words": 2,
+      "chars": 20,
+      "lines": 1,
+      "size": 64,
+      "vw": 4.4,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 5109,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 8,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 0,
+     "medianWords": 3,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "Hanken Grotesk",
+       "share": 0.92,
+       "mono": false
+      },
+      {
+       "family": "ui-monospace",
+       "share": 0.08,
+       "mono": false
+      }
+     ],
+     "familyCount": 2,
+     "sizes": [
+      10,
+      13,
+      14,
+      17,
+      18,
+      19,
+      26,
+      32,
+      64,
+      92
+     ],
+     "sizeCount": 10,
+     "notLoaded": [],
+     "body": {
+      "font": "Hanken Grotesk",
+      "size": 19,
+      "leading": 1.45,
+      "weight": 400,
+      "tracking": -0.005,
+      "contrast": 6.8
+     },
+     "measureChars": 72,
+     "max": {
+      "size": 92.2,
+      "vw": 6.4,
+      "font": "Hanken Grotesk",
+      "text": "Every film.One player."
+     },
+     "monoShare": 0.08,
+     "monoProseShare": 0,
+     "monoFamilies": [
+      "ui-monospace"
+     ],
+     "monoSamples": [],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0.08,
+     "centerShare": 0.01,
+     "smallText": 0
+    },
+    "eyebrows": [],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#0d0c10",
+     "bodyBgHsl": {
+      "h": 255,
+      "s": 0.14,
+      "l": 0.05
+     },
+     "dark": true,
+     "sectionBgs": [
+      {
+       "color": "#15141a",
+       "top": 3102,
+       "hsl": {
+        "h": 250,
+        "s": 0.13,
+        "l": 0.09
+       }
+      },
+      {
+       "color": "#0d0c10",
+       "top": 5802,
+       "hsl": {
+        "h": 255,
+        "s": 0.14,
+        "l": 0.05
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#a29ba8",
+       "share": 0.55
+      },
+      {
+       "color": "#f2efe8",
+       "share": 0.38
+      },
+      {
+       "color": "#e0a83c",
+       "share": 0.06
+      },
+      {
+       "color": "#7fd48a",
+       "share": 0.01
+      },
+      {
+       "color": "#171106",
+       "share": 0
+      }
+     ],
+     "button": {
+      "bg": "#15141a",
+      "hsl": {
+       "h": 250,
+       "s": 0.13,
+       "l": 0.09
+      },
+      "fg": "#f2efe8"
+     },
+     "lowContrast": []
+    },
+    "buttons": {
+     "count": 5,
+     "inHero": 3,
+     "radius": 10,
+     "height": 48,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Watch featured",
+      "Browse the catalogue",
+      "Fetch OS subs"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 0,
+     "shadowOverlay": 0,
+     "shadowSamples": [],
+     "gradients": 0,
+     "scrims": 1,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 0,
+     "hairlineSamples": [],
+     "outlinedBoxes": 1,
+     "dashed": 0,
+     "blurred": 0,
+     "roundedBoxes": 61,
+     "boxRadius": 10,
+     "squareMedia": 0,
+     "roundedMedia": 3,
+     "mediaRadius": 10,
+     "textShadow": 0,
+     "cardRows": []
+    },
+    "heroMedia": [],
+    "nav": {
+     "links": 6,
+     "fixed": true,
+     "height": 68,
+     "floatingPill": false,
+     "blur": false
+    },
+    "fontsLoaded": [
+     "hanken grotesk"
+    ]
+   },
+   "consoleErrors": []
+  },
+  {
+   "width": 768,
+   "height": 1024,
+   "load": "load",
+   "screens": 7,
+   "filled": [
+    0.58,
+    0.49,
+    0.32,
+    1,
+    0.4,
+    0.84,
+    0.56
+   ],
+   "motion": {
+    "elements": 50,
+    "css": 4,
+    "transitions": 46,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 768,
+     "h": 1024
+    },
+    "page": {
+     "height": 6502,
+     "screens": 6.3,
+     "words": 695,
+     "img": 60,
+     "video": 0,
+     "canvas": 0,
+     "svg": 0,
+     "sections": 7,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 0,
+     "uiAbuse": false,
+     "realPictures": 30,
+     "videoCount": 0,
+     "uiPictures": 0,
+     "pictureSamples": [
+      "jzPwsojjFStf5lR5Nm07w2hH56G.jpg",
+      "4JUv2TCQ8nOE5joqLvmBc4KTv9.jpg",
+      "9l1NuFjel2j89hiuiJbsxfblqjy.jpg",
+      "snFM00mpNAfUzUtkdEW0uDEvXA0.jpg",
+      "ifYDZkr2qkHFz87TNVvlxajOxl5.jpg",
+      "3fyvYNmYKlMBscYnmlMJ5BaXyAQ.jpg",
+      "5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+      "bjiS5ipwxb9JFy3XRRN4OAilSeX.jpg"
+     ],
+     "blendText": 0,
+     "sideScrollers": 3,
+     "brokenImages": [],
+     "emoji": []
+    },
+    "hero": {
+     "text": "Every film. One player.",
+     "words": 4,
+     "chars": 23,
+     "lines": 2,
+     "size": 64,
+     "vw": 8.3,
+     "font": "Hanken Grotesk",
+     "weight": 500,
+     "tracking": -0.05,
+     "leading": 0.95,
+     "upper": false,
+     "italic": false,
+     "mono": false,
+     "align": "left",
+     "position": "center",
+     "widthRatio": 0.92,
+     "top": 120,
+     "tag": "h1",
+     "kind": "heading"
+    },
+    "h1": {
+     "text": "Every film. One player.",
+     "words": 4,
+     "lines": 2,
+     "size": 64,
+     "font": "Hanken Grotesk"
+    },
+    "headings": [
+     {
+      "text": "Every film. One player.",
+      "words": 4,
+      "chars": 23,
+      "lines": 2,
+      "size": 64,
+      "vw": 8.3,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 0.95,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 120,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Find your next film.",
+      "words": 4,
+      "chars": 20,
+      "lines": 1,
+      "size": 45.4,
+      "vw": 5.9,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 2863,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "One API. Every title.",
+      "words": 4,
+      "chars": 21,
+      "lines": 1,
+      "size": 45.4,
+      "vw": 5.9,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 3264,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "From title to picture in four hops.",
+      "words": 7,
+      "chars": 35,
+      "lines": 1,
+      "size": 45.4,
+      "vw": 5.9,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 4358,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Questions, answered.",
+      "words": 2,
+      "chars": 20,
+      "lines": 1,
+      "size": 45.4,
+      "vw": 5.9,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.92,
+      "top": 5224,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 5,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 0,
+     "medianWords": 4,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "Hanken Grotesk",
+       "share": 0.92,
+       "mono": false
+      },
+      {
+       "family": "ui-monospace",
+       "share": 0.08,
+       "mono": false
+      }
+     ],
+     "familyCount": 2,
+     "sizes": [
+      10,
+      12,
+      13,
+      16,
+      18,
+      22,
+      23,
+      45,
+      64
+     ],
+     "sizeCount": 9,
+     "notLoaded": [],
+     "body": {
+      "font": "Hanken Grotesk",
+      "size": 17.9,
+      "leading": 1.45,
+      "weight": 400,
+      "tracking": -0.005,
+      "contrast": 6.8
+     },
+     "measureChars": 72,
+     "max": {
+      "size": 64,
+      "vw": 8.3,
+      "font": "Hanken Grotesk",
+      "text": "Every film.One player."
+     },
+     "monoShare": 0.08,
+     "monoProseShare": 0,
+     "monoFamilies": [
+      "ui-monospace"
+     ],
+     "monoSamples": [],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0.08,
+     "centerShare": 0.01,
+     "smallText": 0
+    },
+    "eyebrows": [],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#0d0c10",
+     "bodyBgHsl": {
+      "h": 255,
+      "s": 0.14,
+      "l": 0.05
+     },
+     "dark": true,
+     "sectionBgs": [
+      {
+       "color": "#000000",
+       "top": 484,
+       "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 0
+       }
+      },
+      {
+       "color": "#15141a",
+       "top": 3164,
+       "hsl": {
+        "h": 250,
+        "s": 0.13,
+        "l": 0.09
+       }
+      },
+      {
+       "color": "#0d0c10",
+       "top": 5874,
+       "hsl": {
+        "h": 255,
+        "s": 0.14,
+        "l": 0.05
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#a29ba8",
+       "share": 0.55
+      },
+      {
+       "color": "#f2efe8",
+       "share": 0.38
+      },
+      {
+       "color": "#e0a83c",
+       "share": 0.06
+      },
+      {
+       "color": "#7fd48a",
+       "share": 0.01
+      },
+      {
+       "color": "#171106",
+       "share": 0
+      }
+     ],
+     "button": {
+      "bg": "#15141a",
+      "hsl": {
+       "h": 250,
+       "s": 0.13,
+       "l": 0.09
+      },
+      "fg": "#f2efe8"
+     },
+     "lowContrast": []
+    },
+    "buttons": {
+     "count": 5,
+     "inHero": 3,
+     "radius": 10,
+     "height": 47,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Watch featured",
+      "Browse the catalogue",
+      "Fetch OS subs"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 0,
+     "shadowOverlay": 0,
+     "shadowSamples": [],
+     "gradients": 0,
+     "scrims": 1,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 0,
+     "hairlineSamples": [],
+     "outlinedBoxes": 1,
+     "dashed": 0,
+     "blurred": 0,
+     "roundedBoxes": 11,
+     "boxRadius": 10,
+     "squareMedia": 0,
+     "roundedMedia": 3,
+     "mediaRadius": 10,
+     "textShadow": 0,
+     "cardRows": []
+    },
+    "heroMedia": [],
+    "nav": {
+     "links": 6,
+     "fixed": true,
+     "height": 67,
+     "floatingPill": false,
+     "blur": false
+    },
+    "fontsLoaded": [
+     "hanken grotesk"
+    ]
+   },
+   "consoleErrors": []
+  },
+  {
+   "width": 390,
+   "height": 844,
+   "load": "load",
+   "screens": 8,
+   "filled": [
+    0.61,
+    0.38,
+    0.49,
+    1,
+    0.72,
+    0.5,
+    0.83,
+    0.27
+   ],
+   "motion": {
+    "elements": 38,
+    "css": 4,
+    "transitions": 34,
+    "scripted": 0,
+    "videos": 0,
+    "playingVideos": 0
+   },
+   "metrics": {
+    "viewport": {
+     "w": 390,
+     "h": 844
+    },
+    "page": {
+     "height": 6533,
+     "screens": 7.7,
+     "words": 596,
+     "img": 40,
+     "video": 0,
+     "canvas": 0,
+     "svg": 0,
+     "sections": 7,
+     "horizontalOverflow": 0,
+     "overflowCulprits": [],
+     "uiFragments": 0,
+     "uiAbuse": false,
+     "realPictures": 16,
+     "videoCount": 0,
+     "uiPictures": 0,
+     "pictureSamples": [
+      "jzPwsojjFStf5lR5Nm07w2hH56G.jpg",
+      "4JUv2TCQ8nOE5joqLvmBc4KTv9.jpg",
+      "9l1NuFjel2j89hiuiJbsxfblqjy.jpg",
+      "snFM00mpNAfUzUtkdEW0uDEvXA0.jpg",
+      "ifYDZkr2qkHFz87TNVvlxajOxl5.jpg",
+      "3fyvYNmYKlMBscYnmlMJ5BaXyAQ.jpg",
+      "5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+      "bjiS5ipwxb9JFy3XRRN4OAilSeX.jpg"
+     ],
+     "blendText": 0,
+     "sideScrollers": 2,
+     "brokenImages": [],
+     "emoji": []
+    },
+    "hero": {
+     "text": "Every film. One player.",
+     "words": 4,
+     "chars": 23,
+     "lines": 2,
+     "size": 42.9,
+     "vw": 11,
+     "font": "Hanken Grotesk",
+     "weight": 500,
+     "tracking": -0.05,
+     "leading": 0.95,
+     "upper": false,
+     "italic": false,
+     "mono": false,
+     "align": "left",
+     "position": "center",
+     "widthRatio": 0.9,
+     "top": 120,
+     "tag": "h1",
+     "kind": "heading"
+    },
+    "h1": {
+     "text": "Every film. One player.",
+     "words": 4,
+     "lines": 2,
+     "size": 42.9,
+     "font": "Hanken Grotesk"
+    },
+    "headings": [
+     {
+      "text": "Every film. One player.",
+      "words": 4,
+      "chars": 23,
+      "lines": 2,
+      "size": 42.9,
+      "vw": 11,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 0.95,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.9,
+      "top": 120,
+      "tag": "h1",
+      "kind": "heading"
+     },
+     {
+      "text": "Trending this week",
+      "words": 3,
+      "chars": 18,
+      "lines": 1,
+      "size": 22.4,
+      "vw": 5.7,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 1.45,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.45,
+      "top": 1076,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Netflix films",
+      "words": 2,
+      "chars": 13,
+      "lines": 1,
+      "size": 22.4,
+      "vw": 5.7,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 1.45,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.28,
+      "top": 1549,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Netflix series",
+      "words": 2,
+      "chars": 14,
+      "lines": 1,
+      "size": 22.4,
+      "vw": 5.7,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.03,
+      "leading": 1.45,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "left",
+      "widthRatio": 0.31,
+      "top": 1715,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Find your next film.",
+      "words": 4,
+      "chars": 20,
+      "lines": 1,
+      "size": 33.3,
+      "vw": 8.5,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.9,
+      "top": 2324,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "One API. Every title.",
+      "words": 4,
+      "chars": 21,
+      "lines": 1,
+      "size": 33.3,
+      "vw": 8.5,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.9,
+      "top": 2709,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "From title to picture in four hops.",
+      "words": 7,
+      "chars": 35,
+      "lines": 2,
+      "size": 33.3,
+      "vw": 8.5,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.9,
+      "top": 4060,
+      "tag": "h2",
+      "kind": "heading"
+     },
+     {
+      "text": "Questions, answered.",
+      "words": 2,
+      "chars": 20,
+      "lines": 1,
+      "size": 33.3,
+      "vw": 8.5,
+      "font": "Hanken Grotesk",
+      "weight": 500,
+      "tracking": -0.05,
+      "leading": 1,
+      "upper": false,
+      "italic": false,
+      "mono": false,
+      "align": "left",
+      "position": "center",
+      "widthRatio": 0.9,
+      "top": 5119,
+      "tag": "h2",
+      "kind": "heading"
+     }
+    ],
+    "headingSummary": {
+     "count": 8,
+     "maxLines": 2,
+     "over2Lines": 0,
+     "statements": 0,
+     "centered": 0,
+     "medianWords": 3,
+     "mixedFontHeadings": 0
+    },
+    "type": {
+     "families": [
+      {
+       "family": "Hanken Grotesk",
+       "share": 0.92,
+       "mono": false
+      },
+      {
+       "family": "ui-monospace",
+       "share": 0.08,
+       "mono": false
+      }
+     ],
+     "familyCount": 2,
+     "sizes": [
+      10,
+      12,
+      13,
+      15,
+      17,
+      18,
+      20,
+      22,
+      33,
+      43
+     ],
+     "sizeCount": 10,
+     "notLoaded": [],
+     "body": {
+      "font": "Hanken Grotesk",
+      "size": 17,
+      "leading": 1.45,
+      "weight": 400,
+      "tracking": -0.005,
+      "contrast": 6.8
+     },
+     "measureChars": 41,
+     "max": {
+      "size": 42.9,
+      "vw": 11,
+      "font": "Hanken Grotesk",
+      "text": "Every film.One player."
+     },
+     "monoShare": 0.08,
+     "monoProseShare": 0,
+     "monoFamilies": [
+      "ui-monospace"
+     ],
+     "monoSamples": [],
+     "microLabels": 0,
+     "microLabelShare": 0,
+     "microSamples": [],
+     "upperShare": 0.06,
+     "centerShare": 0.01,
+     "smallText": 0
+    },
+    "eyebrows": [],
+    "numbered": [],
+    "color": {
+     "bodyBg": "#0d0c10",
+     "bodyBgHsl": {
+      "h": 255,
+      "s": 0.14,
+      "l": 0.05
+     },
+     "dark": true,
+     "sectionBgs": [
+      {
+       "color": "#15141a",
+       "top": 2609,
+       "hsl": {
+        "h": 250,
+        "s": 0.13,
+        "l": 0.09
+       }
+      },
+      {
+       "color": "#0d0c10",
+       "top": 5759,
+       "hsl": {
+        "h": 255,
+        "s": 0.14,
+        "l": 0.05
+       }
+      }
+     ],
+     "textColors": [
+      {
+       "color": "#a29ba8",
+       "share": 0.59
+      },
+      {
+       "color": "#f2efe8",
+       "share": 0.35
+      },
+      {
+       "color": "#e0a83c",
+       "share": 0.05
+      },
+      {
+       "color": "#7fd48a",
+       "share": 0.01
+      },
+      {
+       "color": "#171106",
+       "share": 0
+      }
+     ],
+     "button": {
+      "bg": "#15141a",
+      "hsl": {
+       "h": 250,
+       "s": 0.13,
+       "l": 0.09
+      },
+      "fg": "#f2efe8"
+     },
+     "lowContrast": []
+    },
+    "buttons": {
+     "count": 5,
+     "inHero": 3,
+     "radius": 10,
+     "height": 47,
+     "withShadow": 0,
+     "withGradient": 0,
+     "mono": 0,
+     "upper": 0,
+     "heroLabels": [
+      "Watch featured",
+      "Browse the catalogue",
+      "Fetch OS subs"
+     ]
+    },
+    "surfaces": {
+     "shadowStatic": 0,
+     "shadowOverlay": 0,
+     "shadowSamples": [],
+     "gradients": 0,
+     "scrims": 1,
+     "gradientSamples": [],
+     "gradientText": 0,
+     "hairlines": 0,
+     "hairlineSamples": [],
+     "outlinedBoxes": 1,
+     "dashed": 0,
+     "blurred": 0,
+     "roundedBoxes": 5,
+     "boxRadius": 10,
+     "squareMedia": 0,
+     "roundedMedia": 1,
+     "mediaRadius": 10,
+     "textShadow": 0,
+     "cardRows": []
+    },
+    "heroMedia": [],
+    "nav": {
+     "links": 1,
+     "fixed": true,
+     "height": 67,
+     "floatingPill": false,
+     "blur": false
+    },
+    "fontsLoaded": [
+     "hanken grotesk"
+    ]
+   },
+   "consoleErrors": []
+  }
+ ],
+ "findings": [
+  {
+   "level": "WARN",
+   "id": "outlined-box",
+   "width": 1440,
+   "message": "1 box(es) drawn with a 1px outline.",
+   "fix": "Prefer a filled surface or no box.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "palette-cream",
+   "width": 1440,
+   "message": "Yellow-cream background (text #f2efe8).",
+   "fix": "Use the drawn palette. If you want warmth, take a low-chroma stone or bone, not a yellow cream.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "size-count",
+   "width": 1440,
+   "message": "10 different font sizes (10, 13, 14, 17, 18, 19, 26, 32, 64, 92).",
+   "fix": "A page needs about five: display, heading, lead, body, small.",
+   "alsoAt": [
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "grey-body",
+   "width": 1440,
+   "message": "The running text is a soft grey on its ground (6.8:1).",
+   "fix": "Set body copy in the full ink (7:1 or more). Keep the muted ink for secondary notes; pages read thin and unfinished when everything is grey.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  },
+  {
+   "level": "WARN",
+   "id": "no-footage",
+   "width": 1440,
+   "message": "No video anywhere on the page.",
+   "fix": "Look for one honest clip with scripts/assets.mjs --video (the place, the material, the process) and use it as a muted loop with a poster frame. Defend its absence only if no clip fits the subject."
+  },
+  {
+   "level": "WARN",
+   "id": "side-scroll",
+   "width": 1440,
+   "message": "3 row(s) scroll sideways with content past their edge.",
+   "fix": "Jurors and most visitors read a row cut at the edge as clipped, not as scrollable. Wrap it onto more lines, or end it inside the grid.",
+   "alsoAt": [
+    768,
+    390
+   ]
+  }
+ ],
+ "images": [
+  {
+   "viewport": "desktop",
+   "width": 1440,
+   "fold": "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\desktop-fold.jpg",
+   "pages": [
+    "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\desktop-page-01.jpg",
+    "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\desktop-page-02.jpg"
+   ]
+  },
+  {
+   "viewport": "tablet",
+   "width": 768,
+   "fold": "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\tablet-fold.jpg",
+   "pages": [
+    "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\tablet-page-01.jpg",
+    "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\tablet-page-02.jpg"
+   ]
+  },
+  {
+   "viewport": "mobile",
+   "width": 390,
+   "fold": "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\mobile-fold.jpg",
+   "pages": [
+    "C:\\Users\\Dell\\Projects\\netmirror-omss-adapter\\.taste-skill\\inspect\\mobile-page-01.jpg"
+   ]
+  }
+ ]
+}

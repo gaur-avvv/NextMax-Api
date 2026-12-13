@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>NetMirror Player</title>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@mux/mux-player@latest"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: ui-sans-serif, system-ui, sans-serif; background:#0b0b0f; color:#e8e8ec; margin:0; }
+    header { display:flex; gap:8px; padding:12px 16px; background:#14141a; border-bottom:1px solid #26262e; flex-wrap:wrap; align-items:center; }
+    header input, header select, header button { background:#1d1d26; color:#e8e8ec; border:1px solid #33333f; border-radius:6px; padding:7px 10px; font-size:13px; }
+    header input[type=search] { flex:1; min-width:200px; }
+    main { display:grid; grid-template-columns: 300px 1fr; gap:16px; padding:16px; max-width:1200px; margin:0 auto; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    #results, #browseGrid { display:flex; flex-direction:column; gap:8px; max-height:70vh; overflow:auto; }
+    #browseGrid { display:grid; grid-template-columns:repeat(3,1fr); }
+    .card { display:flex; gap:10px; background:#16161e; border:1px solid #26262e; border-radius:8px; padding:8px; cursor:pointer; }
+    .card:hover { border-color:#e50914; }
+    .card img { width:56px; height:80px; object-fit:cover; border-radius:4px; background:#222; }
+    .card .meta { font-size:12px; color:#9a9aa5; }
+    .card .t { font-size:14px; font-weight:600; }
+    .badge { font-size:10px; padding:1px 6px; border-radius:8px; background:#e50914; color:#fff; margin-left:6px; }
+    #stage { min-height:60px; font-size:13px; color:#9a9aa5; margin-bottom:8px; }
+    mux-player { width:100%; aspect-ratio:16/9; border-radius:10px; border:1px solid #26262e; display:block; }
+    #bar { display:flex; gap:14px; flex-wrap:wrap; align-items:center; padding:10px 4px; font-size:13px; }
+    #bar label { color:#9a9aa5; }
+    #bar select, #bar button { background:#1d1d26; color:#e8e8ec; border:1px solid #33333f; border-radius:6px; padding:5px 8px; font-size:13px; cursor:pointer; }
+    #stats { color:#6f6; font-family:ui-monospace,monospace; font-size:12px; }
+    #log { background:#101014; border:1px solid #26262e; border-radius:8px; padding:10px; height:160px; overflow:auto; font:12px ui-monospace,monospace; margin-top:10px; }
+    .err { color:#f66 } .ok { color:#6f6 } .dim { color:#888 }
+  </style>
+</head>
+<body>
+<header>
+  <input id="base" size="22" placeholder="adapter base">
+  <select id="platform"><option value="web">web</option><option value="native">native</option></select>
+  <button id="tabTrending">Trending</button>
+  <button id="tabNetflix">Netflix</button>
+  <button id="tabSearch">Search</button>
+  <button id="tabBrowse">Browse</button>
+  <input id="q" type="search" placeholder="Search movies & series… (Enter)">
+  <button id="loadBrowse" style="display:none">Load catalogue</button>
+</header>
+<main>
+  <div>
+    <div id="panelNetflix" style="display:none">
+      <div style="margin-bottom:8px;display:flex;gap:8px;align-items:center">
+        <select id="netflixKind" style="background:#1d1d26;color:#e8e8ec;border:1px solid #33333f;border-radius:6px;padding:6px 8px;font-size:13px">
+          <option value="movie">Movies</option><option value="tv">Series</option>
+        </select>
+        <button id="netflixMore" style="background:#1d1d26;color:#e8e8ec;border:1px solid #33333f;border-radius:6px;padding:6px 10px;font-size:13px">Load more</button>
+      </div>
+      <div id="netflixGrid"></div>
+    </div>
+    <div id="panelTrending" style="display:none">
+      <div style="margin-bottom:8px">
+        <select id="trendingKind" style="background:#1d1d26;color:#e8e8ec;border:1px solid #33333f;border-radius:6px;padding:6px 8px;font-size:13px">
+          <option value="all">All</option><option value="movie">Movies</option><option value="tv">Series</option>
+        </select>
+      </div>
+      <div id="trendingGrid"></div>
+    </div>
+    <div id="panelSearch" style="display:none"><div id="results"></div></div>
+    <div id="panelBrowse" style="display:none"><div id="browseGrid"></div></div>
+  </div>
+  <div>
+    <div id="stage">Pick something on the left.</div>
+    <div id="playerWrap" style="position:relative">
+      <mux-player id="player" stream-type="on-demand" controls playsinline metadata-viewer-user-id="netmirror-user"></mux-player>
+      <div id="subOverlay" style="position:absolute;left:0;right:0;bottom:12%;text-align:center;pointer-events:none;font-size:clamp(14px,2.2vw,26px);color:#fff;text-shadow:0 1px 4px #000,0 0 8px #000;line-height:1.35;padding:0 8%;display:none;white-space:pre-line"></div>
+    </div>
+    <div id="bar">
+      <label>Quality <select id="quality"><option value="auto">Auto</option></select></label>
+      <label>Audio <select id="audio"><option value="-1">Default</option></select></label>
+      <label>Subs <select id="subs"><option value="-1">Off</option></select></label>
+      <label>Speed
+        <select id="speed">
+          <option>0.5</option><option>0.75</option><option selected>1</option>
+          <option>1.25</option><option>1.5</option><option>2</option>
+        </select>
+      </label>
+      <button id="osSubs" title="Fetch subtitles from OpenSubtitles">Fetch OS subs</button>
+      <span id="stats"></span>
+    </div>
+    <div id="log"></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const baseEl = $('base'), logEl = $('log'), stageEl = $('stage'), player = $('player');
+baseEl.value = localStorage.getItem('adapterBase') || 'http://localhost:3000';
+baseEl.onchange = () => localStorage.setItem('adapterBase', baseEl.value);
+
+const token = () => (location.hash || '').replace(/^#/, '');
+const api = (path) => {
+  const t = token();
+  return `${baseEl.value.replace(/\/$/, '')}${path}${path.includes('?') ? '&' : '?'}${t ? `token=${encodeURIComponent(t)}` : ''}`;
+};
+const log = (m, cls = '') => {
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = `[${new Date().toLocaleTimeString()}] ${m}`;
+  logEl.prepend(d);
+};
+const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+player.addEventListener('error', (e) => {
+  const d = e.detail ?? {};
+  log(`player error: ${d.message ?? JSON.stringify(d).slice(0, 160)}`, 'err');
+});
+player.addEventListener('loadedmetadata', () => {
+  log('metadata loaded', 'ok');
+  $('stats').textContent = player.videoHeight ? `${player.videoWidth}x${player.videoHeight}` : '';
+  populateTracks();
+});
+player.textTracks?.addEventListener?.('addtrack', populateTracks);
+player.textTracks?.addEventListener?.('change', populateTracks);
+
+// ---- Custom selectors (mux-player exposes playbackRate, textTracks,
+// min/maxResolution; audio falls back to its settings menu when the
+// manifest's audio groups aren't reachable via the element API) ----
+const RES_STEPS = [144, 270, 360, 480, 540, 720, 1080, 1440, 2160];
+let manifestInfo = { qualities: [], audios: [], subs: [] };
+
+async function parseManifest(url) {
+  try {
+    const r = await fetch(url);
+    const text = await r.text();
+    const lines = text.split('\n');
+    const qualities = new Map();
+    const audios = [];
+    const subs = [];
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (l.startsWith('#EXT-X-MEDIA')) {
+        const type = /TYPE=([A-Z]+)/.exec(l)?.[1];
+        const lang = /LANGUAGE="([^"]*)"/.exec(l)?.[1] ?? '';
+        const name = /NAME="([^"]*)"/.exec(l)?.[1] ?? lang;
+        if (type === 'AUDIO' && !audios.some((a) => a.lang === lang && a.name === name)) audios.push({ lang, name });
+        if (type === 'SUBTITLES' && !subs.some((s) => s.lang === lang && s.name === name)) subs.push({ lang, name, def: /DEFAULT=YES/i.test(l) });
+      } else if (l.startsWith('#EXT-X-STREAM-INF')) {
+        const h = Number(/RESOLUTION=\d+x(\d+)/.exec(l)?.[1] ?? 0);
+        if (h) {
+          const step = RES_STEPS.reduce((a, b) => Math.abs(b - h) < Math.abs(a - h) ? b : a);
+          qualities.set(step, (qualities.get(step) ?? 0) + 1);
+        }
+      }
+    }
+    manifestInfo = { qualities: [...qualities.keys()].sort((a, b) => b - a), audios, subs };
+    return true;
+  } catch { return false; }
+}
+
+function populateTracks() {
+  // Quality dropdown from parsed master manifest
+  const q = $('quality');
+  const prevQ = q.value;
+  q.innerHTML = '<option value="auto">Auto</option>' +
+    manifestInfo.qualities.map((h) => `<option value="${h}p">${h}p</option>`).join('');
+  q.value = [...q.options].some((o) => o.value === prevQ) ? prevQ : 'auto';
+
+  // Audio dropdown from manifest audio groups; mux-player switches via its
+  // settings menu — we mirror the list and try the element API first.
+  const a = $('audio');
+  const prevA = a.value;
+  a.innerHTML = '<option value="-1">Default</option>' +
+    manifestInfo.audios.map((t, i) => `<option value="${i}">${escapeHtml(t.name)}${t.lang ? ` (${t.lang})` : ''}</option>`).join('');
+  a.value = [...a.options].some((o) => o.value === prevA) ? prevA : '-1';
+
+  // Subtitles: prefer live textTracks (kind=subtitles), fall back to manifest list
+  const st = $('subs');
+  const prevS = st.value;
+  const tts = player.textTracks ? [...player.textTracks] : [];
+  const subTracks = tts.filter((t) => t.kind === 'subtitles' || t.kind === 'captions');
+  const items = subTracks.length
+    ? subTracks.map((t) => ({ label: t.label || t.language || 'Track', track: t }))
+    : manifestInfo.subs.map((t) => ({ label: `${t.name}${t.lang ? ` (${t.lang})` : ''}`, def: t.def }));
+  st.innerHTML = '<option value="-1">Off</option>' +
+    items.map((t, i) => `<option value="${i}">${escapeHtml(t.label)}</option>`).join('');
+  st.value = [...st.options].some((o) => o.value === prevS) ? prevS : '-1';
+  window._subItems = items;
+  window._subTracks = subTracks;
+}
+
+$('quality').onchange = (e) => {
+  const v = e.target.value;
+  if (v === 'auto') {
+    player.removeAttribute('min-resolution');
+    player.removeAttribute('max-resolution');
+    $('stats').textContent = '';
+  } else {
+    const h = v.replace('p', '');
+    player.setAttribute('min-resolution', v);
+    player.setAttribute('max-resolution', v);
+    $('stats').textContent = `${h}p (forced)`;
+  }
+};
+$('audio').onchange = (e) => {
+  const i = Number(e.target.value);
+  // mux-player keeps alternate audio inside its hls.js instance; the public
+  // element API doesn't expose a setter, so selection happens in the ⚙ menu.
+  // If the element happens to expose audioTracks (mux-video does), use it.
+  const tracks = player.audioTracks ?? player.media?.audioTracks;
+  if (tracks && tracks.length) {
+    [...tracks].forEach((t, j) => { try { t.enabled = j === i; } catch {} });
+    log(`audio track ${i} selected`, 'ok');
+  } else {
+    log('audio: pick the language in the player ⚙ settings menu', 'dim');
+  }
+};
+$('subs').onchange = (e) => {
+  const i = Number(e.target.value);
+  const items = window._subItems ?? [];
+  const tracks = window._subTracks ?? [];
+  items.forEach((it, j) => {
+    const t = it.track ?? tracks[j];
+    if (t) { try { t.mode = j === i ? 'showing' : 'hidden'; } catch {} }
+  });
+  if (i >= 0 && !tracks.length) log('subs: enable captions via the player ⚙ menu if they do not appear', 'dim');
+};
+$('speed').onchange = (e) => { player.playbackRate = Number(e.target.value); };
+
+// ---- OpenSubtitles autofetch + overlay engine ----
+window._ctx = null; // {tmdbId,type,season,episode}
+window._osCues = [];
+const subOverlay = $('subOverlay');
+
+function secToTs(s) {
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${sec.toFixed(3).padStart(6, '0')}`;
+}
+function tsToSec(ts) {
+  const m = /(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})/.exec(ts.trim());
+  return m ? Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000 : 0;
+}
+function parseVtt(vtt) {
+  const cues = [];
+  for (const b of vtt.replace(/\r/g, '').split(/\n\s*\n/)) {
+    const lines = b.split('\n').map((l) => l.trim()).filter(Boolean);
+    const ti = lines.findIndex((l) => l.includes('-->'));
+    if (ti < 0) continue;
+    const [a, z] = lines[ti].split('-->').map((s) => s.trim().split(/\s+/)[0]);
+    const text = lines.slice(ti + 1).join('\n');
+    if (a && z && text) cues.push({ start: tsToSec(a), end: tsToSec(z), text });
+  }
+  return cues;
+}
+
+player.addEventListener('timeupdate', () => {
+  if (!window._osCues.length) { subOverlay.style.display = 'none'; return; }
+  const t = player.currentTime;
+  const cue = window._osCues.find((c) => t >= c.start && t < c.end);
+  if (cue) { subOverlay.textContent = cue.text; subOverlay.style.display = 'block'; }
+  else subOverlay.style.display = 'none';
+});
+
+async function fetchOSSubs(lang = 'en') {
+  const c = window._ctx;
+  if (!c?.tmdbId) { log('OS subs: no TMDB context (browse items unsupported)', 'dim'); return; }
+  log(`fetching OpenSubtitles ${lang} for tmdb ${c.tmdbId}…`);
+  const q = `/v1/subs/${c.tmdbId}?type=${c.type}&lang=${lang}` +
+    (c.type === 'tv' ? `&season=${c.season}&episode=${c.episode}` : '');
+  try {
+    const r = await fetch(api(q));
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      log(`OS subs: ${d.error ?? r.status} (set OPENSUBTITLES_API_KEY for autofetch)`, 'err');
+      return;
+    }
+    const vtt = await r.text();
+    window._osCues = parseVtt(vtt);
+    log(`OS subs loaded: ${window._osCues.length} cues (${lang})`, 'ok');
+  } catch (e) { log(`OS subs failed: ${e.message}`, 'err'); }
+}
+$('osSubs').onclick = () => fetchOSSubs();
+
+// Auto-enable the manifest's DEFAULT subtitle track once tracks populate.
+let autoSubDone = false;
+const _populateTracks = populateTracks;
+populateTracks = function () {
+  _populateTracks();
+  if (!autoSubDone) {
+    const defIdx = (window._subItems ?? []).findIndex((it) => it.def);
+    if (defIdx >= 0) {
+      autoSubDone = true;
+      $('subs').value = String(defIdx);
+      $('subs').dispatchEvent(new Event('change'));
+      log('auto-enabled default subtitle track', 'ok');
+    }
+  }
+  // Autofetch OS subs only when the title has a TMDB id and no built-in subs.
+  if (!autoSubDone && window._ctx?.tmdbId && !(manifestInfo.subs.length || (window._subTracks ?? []).length)) {
+    autoSubDone = true;
+    fetchOSSubs();
+  }
+};
+
+function teardown() {
+  player.removeAttribute('src');
+  player.load?.();
+  $('quality').innerHTML = '<option value="auto">Auto</option>';
+  $('audio').innerHTML = '<option value="-1">Default</option>';
+  $('subs').innerHTML = '<option value="-1">Off</option>';
+  $('stats').textContent = '';
+  manifestInfo = { qualities: [], audios: [], subs: [] };
+  window._osCues = [];
+  window._ctx = null;
+  subOverlay.style.display = 'none';
+  autoSubDone = false;
+}
+
+async function j(path) {
+  const r = await fetch(api(path));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${r.status} ${d.error ?? ''}`);
+  return d;
+}
+
+function cardHTML(r) {
+  return `${r.poster ? `<img src="${r.poster}" loading="lazy">` : '<div style="width:56px;height:80px;background:#222;border-radius:4px"></div>'}
+    <div><div class="t">${escapeHtml(r.title)}<span class="badge">${r.type === 'tv' ? 'SERIES' : 'MOVIE'}</span></div>
+    <div class="meta">${r.year ?? ''} · TMDB ${r.tmdbId}</div></div>`;
+}
+
+async function renderCards(el, items, onclick) {
+  el.innerHTML = '';
+  if (!items.length) { el.innerHTML = '<div class="card meta">Nothing here</div>'; return; }
+  for (const r of items) {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = cardHTML(r);
+    c.onclick = () => onclick(r);
+    el.appendChild(c);
+  }
+}
+
+// ---- TMDB search ----
+async function search() {
+  const q = $('q').value.trim();
+  if (!q) return;
+  const el = $('results');
+  el.innerHTML = '<div class="card meta">Searching…</div>';
+  try {
+    const { results } = await j(`/v1/search?q=${encodeURIComponent(q)}`);
+    await renderCards(el, results, (r) => r.type === 'tv' ? pickSeries(r) : playMovie(r));
+  } catch (e) { el.innerHTML = `<div class="card meta err">${escapeHtml(e.message)}</div>`; }
+}
+
+async function playMovie(r) {
+  teardown();
+  window._ctx = { tmdbId: r.tmdbId, type: 'movie' };
+  stageEl.textContent = `Resolving ${r.title}…`;
+  try {
+    const d = await j(`/v1/movies/${r.tmdbId}?platform=${$('platform').value}`);
+    play(d.sources[0].url);
+  } catch (e) { stageEl.innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`; log(`play failed: ${e.message}`, 'err'); }
+}
+
+async function pickSeries(r) {
+  teardown();
+  stageEl.textContent = `Loading seasons for ${r.title}…`;
+  try {
+    const { seasons } = await j(`/v1/tv/${r.tmdbId}/seasons`);
+    if (!seasons.length) { stageEl.innerHTML = '<span class="err">No seasons in catalogue</span>'; return; }
+    stageEl.innerHTML = '';
+    const sel = document.createElement('select');
+    sel.style.cssText = 'background:#1d1d26;color:#e8e8ec;border:1px solid #33333f;border-radius:6px;padding:6px 8px;margin:4px 6px 4px 0;font-size:13px';
+    sel.innerHTML = seasons.map((s) => `<option value="${s.season}">Season ${s.season}${s.episodes ? ` (${s.episodes} eps)` : ''}</option>`).join('');
+    const epList = document.createElement('div');
+    epList.style.cssText = 'display:flex;flex-direction:column;gap:4px;margin-top:8px;max-height:300px;overflow:auto';
+    stageEl.append(sel, epList);
+    const loadEps = async () => {
+      epList.innerHTML = '<div class="meta">Loading episodes…</div>';
+      try {
+        const { episodes } = await j(`/v1/tv/${r.tmdbId}/seasons/${sel.value}/episodes`);
+        epList.innerHTML = '';
+        for (const e of episodes) {
+          const b = document.createElement('button');
+          b.style.cssText = 'text-align:left;background:#1d1d26;color:#e8e8ec;border:1px solid #33333f;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:13px';
+          b.innerHTML = `<b>E${e.episode}</b> · ${escapeHtml(e.title)} <span class="meta">${e.duration ?? ''}</span>`;
+          b.onclick = () => playEpisode(r, sel.value, e.episode);
+          epList.appendChild(b);
+        }
+      } catch (e2) { epList.innerHTML = `<div class="meta err">${escapeHtml(e2.message)}</div>`; }
+    };
+    sel.onchange = loadEps;
+    loadEps();
+  } catch (e) { stageEl.innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`; }
+}
+
+async function playEpisode(r, season, episode) {
+  teardown();
+  window._ctx = { tmdbId: r.tmdbId, type: 'tv', season: Number(season), episode: Number(episode) };
+  stageEl.textContent = `Resolving S${season}E${episode}…`;
+  try {
+    const d = await j(`/v1/tv/${r.tmdbId}/seasons/${season}/episodes/${episode}?platform=${$('platform').value}`);
+    play(d.sources[0].url);
+  } catch (e) { stageEl.innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`; log(`play failed: ${e.message}`, 'err'); }
+}
+
+function play(url) {
+  if ($('platform').value === 'native') {
+    log('native platform — direct url returned (browser may not play it: cookies required)', 'dim');
+    player.src = url;
+    return;
+  }
+  log(`loading ${url.slice(0, 110)}…`);
+  player.src = url;
+  // Parse the master manifest ourselves to populate the selectors.
+  parseManifest(url).then((ok) => {
+    if (ok) log(`tracks: ${manifestInfo.qualities.length} qualities, ${manifestInfo.audios.length} audio, ${manifestInfo.subs.length} subs`, 'ok');
+    populateTracks();
+  });
+  player.play?.().catch(() => {});
+}
+
+$('q').addEventListener('keydown', (e) => e.key === 'Enter' && search());
+
+// ---- Tabs ----
+const TABS = ['Trending', 'Netflix', 'Search', 'Browse'];
+function showTab(name) {
+  const key = name.toLowerCase();
+  $('panelTrending').style.display = key === 'trending' ? '' : 'none';
+  $('panelNetflix').style.display = key === 'netflix' ? '' : 'none';
+  $('panelSearch').style.display = key === 'search' ? '' : 'none';
+  $('panelBrowse').style.display = key === 'browse' ? '' : 'none';
+  for (const t of TABS) $('tab' + t).style.borderColor = t === name ? '#e50914' : '';
+  $('q').style.display = key === 'search' ? '' : 'none';
+  $('loadBrowse').style.display = key === 'browse' ? '' : 'none';
+  if (key === 'trending' && !$('trendingGrid').children.length) loadTrending();
+  if (key === 'netflix' && !$('netflixGrid').children.length) loadNetflix(1);
+  if (key === 'browse' && !$('browseGrid').children.length) loadBrowse();
+}
+$('tabTrending').onclick = () => showTab('Trending');
+$('tabNetflix').onclick = () => showTab('Netflix');
+$('tabSearch').onclick = () => showTab('Search');
+$('tabBrowse').onclick = () => showTab('Browse');
+$('loadBrowse').onclick = loadBrowse;
+
+$('trendingKind').onchange = () => { $('trendingGrid').innerHTML = ''; loadTrending(); };
+
+let netflixPage = 0;
+async function loadNetflix(page, append = false) {
+  const g = $('netflixGrid');
+  if (!append) { g.innerHTML = '<div class="card meta">Loading Netflix catalog…</div>'; netflixPage = 0; }
+  try {
+    const kind = $('netflixKind').value;
+    netflixPage = page;
+    const { results, total } = await j(`/v1/netflix?type=${kind}&page=${page}`);
+    log(`netflix ${kind} p${page}: ${results.length}/${total}`, 'ok');
+    if (!append) g.innerHTML = '';
+    for (const r of results) {
+      const c = document.createElement('div');
+      c.className = 'card';
+      c.innerHTML = cardHTML(r);
+      c.onclick = () => r.type === 'tv' ? pickSeries(r) : playMovie(r);
+      g.appendChild(c);
+    }
+  } catch (e) { if (!append) g.innerHTML = `<div class="card meta err">${escapeHtml(e.message)}</div>`; else log(`netflix p${page}: ${e.message}`, 'err'); }
+}
+$('netflixKind').onchange = () => loadNetflix(1);
+$('netflixMore').onclick = () => loadNetflix(netflixPage + 1, true);
+
+async function loadTrending() {
+  const g = $('trendingGrid');
+  g.innerHTML = '<div class="card meta">Loading trending…</div>';
+  try {
+    const kind = $('trendingKind')?.value ?? 'all';
+    const { results } = await j(`/v1/trending?type=${kind}`);
+    await renderCards(g, results, (r) => r.type === 'tv' ? pickSeries(r) : playMovie(r));
+  } catch (e) { g.innerHTML = `<div class="card meta err">${escapeHtml(e.message)}</div>`; }
+}
+
+async function loadBrowse() {
+  const g = $('browseGrid');
+  g.innerHTML = '<div class="card meta" style="grid-column:1/-1">Loading homepage catalogue + titles…</div>';
+  try {
+    const { items, total, enriched } = await j('/v1/browse?meta=1&limit=90');
+    log(`browse: ${enriched}/${total} items`, 'ok');
+    g.innerHTML = '';
+    for (const it of items) {
+      const c = document.createElement('div');
+      c.className = 'card';
+      c.style.flexDirection = 'column';
+      c.innerHTML = `${it.poster ? `<img src="${it.poster}" loading="lazy" style="width:100%;height:90px;object-fit:cover">` : ''}
+        <div class="t" style="font-size:12px">${escapeHtml(it.title || '…')}</div>
+        <div class="meta">${it.type === 'tv' ? 'SERIES' : 'MOVIE'} ${it.year ?? ''}</div>`;
+      c.onclick = () => pickItem(it.id);
+      g.appendChild(c);
+    }
+  } catch (e) { g.innerHTML = `<div class="card meta err" style="grid-column:1/-1">${escapeHtml(e.message)}</div>`; }
+}
+
+async function pickItem(id) {
+  teardown();
+  stageEl.textContent = `Loading item ${id}…`;
+  try {
+    const meta = await j(`/v1/item/${id}`);
+    if (meta.type === 'movie') return playItem(id);
+    stageEl.innerHTML = '';
+    const sel = document.createElement('select');
+    sel.style.cssText = 'background:#1d1d26;color:#e8e8ec;border:1px solid #33333f;border-radius:6px;padding:6px 8px;margin:4px 6px 4px 0;font-size:13px';
+    sel.innerHTML = (meta.seasons ?? []).map((s) =>
+      `<option value="${s.season}">Season ${s.season}${s.episodes ? ` (${s.episodes} eps)` : ''}</option>`).join('');
+    const epList = document.createElement('div');
+    epList.style.cssText = 'display:flex;flex-direction:column;gap:4px;margin-top:8px;max-height:300px;overflow:auto';
+    stageEl.append(sel, epList);
+    const loadEps = async () => {
+      epList.innerHTML = '<div class="meta">Loading episodes…</div>';
+      try {
+        const { episodes } = await j(`/v1/item/${id}/episodes?season=${sel.value}`);
+        epList.innerHTML = '';
+        for (const e of episodes) {
+          const b = document.createElement('button');
+          b.style.cssText = 'text-align:left;background:#1d1d26;color:#e8e8ec;border:1px solid #33333f;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:13px';
+          b.innerHTML = `<b>E${e.episode}</b> · ${escapeHtml(e.title)} <span class="meta">${e.duration ?? ''}</span>`;
+          b.onclick = () => playItem(id, sel.value, e.episode);
+          epList.appendChild(b);
+        }
+      } catch (e2) { epList.innerHTML = `<div class="meta err">${escapeHtml(e2.message)}</div>`; }
+    };
+    sel.onchange = loadEps;
+    loadEps();
+  } catch (e) { stageEl.innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`; }
+}
+
+async function playItem(id, season, episode) {
+  teardown();
+  stageEl.textContent = `Resolving ${id}${season ? ` S${season}E${episode}` : ''}…`;
+  try {
+    const q = `/v1/item/${id}/play?platform=${$('platform').value}` +
+      (season ? `&season=${season}&episode=${episode}` : '');
+    const d = await j(q);
+    play(d.sources[0].url);
+  } catch (e) { stageEl.innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`; log(`play failed: ${e.message}`, 'err'); }
+}
+
+showTab('Trending');
+</script>
+</body>
+</html>

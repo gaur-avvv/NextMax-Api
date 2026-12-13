@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetMirror · Every film. One player.</title>
+<script>document.documentElement.classList.add('js');</script>
+<link rel="stylesheet" href="/player.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0d0c10;
+  --surface: #15141a;
+  --ink: #f2efe8;
+  --muted: #a29ba8;
+  --accent: #e0a83c;
+  --accent-ink: #171106;
+  --line: #2a2731;
+  --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
+  --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+  --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
+  --step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif;
+  background: var(--bg); color: var(--ink);
+  font-size: var(--step-body); line-height: 1.45; letter-spacing: -0.005em;
+}
+::selection { background: var(--accent); color: var(--accent-ink); }
+a { color: inherit; }
+img { display: block; }
+
+/* ---------- sprocket motif ---------- */
+.sprockets { display: flex; flex-direction: column; gap: 14px; }
+.sprocket {
+  width: 26px; height: 16px; border-radius: 4px;
+  background: var(--bg); border: 2px solid var(--line);
+}
+.sprocket.on { background: var(--accent); border-color: transparent; }
+.sprocket-row { display: flex; gap: 10px; }
+
+/* ---------- nav ---------- */
+nav {
+  position: fixed; inset: 0 0 auto 0; z-index: 50;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 20px clamp(20px, 4vw, 56px);
+  background: linear-gradient(rgba(13,12,16,.92), rgba(13,12,16,0)); /* taste-skill-ignore: scrim over hero content */
+}
+.wordmark { font-weight: 500; font-size: 1.15rem; letter-spacing: -0.02em; text-decoration: none; }
+.wordmark b { color: var(--accent); font-weight: 500; }
+nav ul { display: flex; gap: 28px; list-style: none; }
+nav a { text-decoration: none; font-size: var(--step-small); color: var(--muted); }
+nav a:hover, nav a:focus-visible { color: var(--ink); }
+nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+@media (max-width: 720px) { nav ul { display: none; } }
+
+/* ---------- hero ---------- */
+.hero {
+  min-height: 100svh;
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(24px, 4vw, 64px);
+  padding: 140px clamp(20px, 4vw, 56px) 64px;
+  align-items: center;
+}
+.hero-copy h1 {
+  font-size: clamp(3rem, 6.4vw, 6.2rem);
+  font-weight: 500; line-height: 0.95; letter-spacing: -0.05em;
+}
+.hero-copy p {
+  margin-top: 28px; max-width: 44ch; color: var(--muted); font-size: var(--step-lead);
+}
+.hero-actions { display: flex; gap: 14px; margin-top: 36px; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  font: inherit; font-size: var(--step-small); font-weight: 500;
+  padding: 14px 26px; border-radius: 10px; border: 0; cursor: pointer;
+  text-decoration: none;
+}
+.btn-solid { background: var(--accent); color: var(--accent-ink); }
+.btn-ghost { background: var(--surface); color: var(--ink); }
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(1px); }
+.btn .tri { width: 0; height: 0; border-left: 9px solid currentColor; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+
+/* film-strip stage */
+.stage-wrap { position: relative; }
+.filmstrip {
+  position: absolute; top: -24px; bottom: -24px; right: -8px; width: 54px;
+  background: var(--surface); border-radius: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
+  padding: 18px 0;
+}
+.filmstrip .sprocket { width: 30px; height: 18px; }
+.player-shell {
+  position: relative; border-radius: 14px; overflow: hidden;
+  background: #000; border: 1px solid var(--line);
+}
+#subOverlay {
+  position: absolute; left: 0; right: 0; bottom: 14%; text-align: center;
+  pointer-events: none; font-size: clamp(15px, 2vw, 24px); color: #fff;
+  text-shadow: 0 1px 4px #000, 0 0 10px #000; line-height: 1.35; /* taste-skill-ignore: legibility scrim for subtitle text over video */
+  padding: 0 6%; display: none; white-space: pre-line; z-index: 5;
+}
+.now-line { display: flex; align-items: baseline; gap: 14px; margin-top: 14px; min-height: 24px; flex-wrap: wrap; }
+.now-line .t { font-weight: 500; font-size: var(--step-small); }
+.now-line .meta { color: var(--muted); font-size: var(--step-small); }
+.now-line .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); flex: none; align-self: center; }
+
+/* ---------- control bar ---------- */
+.pbar {
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+  padding: 12px 4px 0; font-size: var(--step-small);
+}
+.pbar label { color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+.pbar select, .pbar button {
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 10px; font: inherit; font-size: var(--step-small); cursor: pointer;
+}
+.nm-stage { position: relative; }
+.nm-stage .media-skin { cursor: pointer; }
+.pbar button:hover { border-color: var(--accent); }
+.nm-skip-btn {
+  border-radius: 999px !important; min-width: 44px; font-weight: 500;
+  opacity: .85;
+}
+.nm-skip-btn:hover { opacity: 1; }
+#stats { color: var(--accent); font-size: var(--step-small); }
+#status {
+  margin-top: 10px; font-size: var(--step-small); color: var(--muted);
+  min-height: 18px;
+}
+#status .err { color: #ff7a7a; }
+#eps { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-height: 220px; overflow: auto; }
+#eps button {
+  text-align: left; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  font: inherit; font-size: var(--step-small); cursor: pointer;
+}
+#eps button:hover { border-color: var(--accent); }
+#eps .em { color: var(--muted); }
+
+/* ---------- rows ---------- */
+.rows { padding: 20px 0 80px; }
+.row { margin-top: 44px; }
+.row-head { display: flex; align-items: baseline; gap: 16px; padding: 0 clamp(20px, 4vw, 56px); }
+.row-head h2 { font-size: clamp(1.4rem, 2.2vw, 2rem); font-weight: 500; letter-spacing: -0.03em; }
+.row-head .more { margin-left: auto; font-size: var(--step-small); color: var(--muted); }
+.scroller {
+  display: flex; gap: 14px; overflow-x: auto; padding: 18px clamp(20px, 4vw, 56px) 8px;
+  scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+.card {
+  flex: 0 0 clamp(120px, 11vw, 168px); scroll-snap-align: start;
+  cursor: pointer; text-decoration: none; color: inherit;
+}
+.card .ph { position: relative; aspect-ratio: 2/3; border-radius: 10px; overflow: hidden; background: var(--surface); }
+.card img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s ease; }
+.card:hover img { transform: scale(1.05); }
+.card .ph::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,.75)); /* taste-skill-ignore: scrim over poster photo */
+}
+.card .playbadge {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+  width: 46px; height: 46px; border-radius: 50%;
+  background: rgba(224,168,60,.95); color: var(--accent-ink);
+  display: grid; place-items: center; opacity: 0; transition: opacity .25s;
+}
+.card .playbadge::after { content: ''; border-left: 12px solid currentColor; border-top: 8px solid transparent; border-bottom: 8px solid transparent; margin-left: 3px; }
+.card:hover .playbadge { opacity: 1; }
+.card .ct { padding: 8px 2px 0; }
+.card .ct .t { font-size: var(--step-small); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .ct .m { font-size: var(--step-small); color: var(--muted); }
+.card .kind {
+  position: absolute; top: 8px; left: 8px; z-index: 2;
+  font-size: 10px; letter-spacing: .08em; padding: 3px 8px; border-radius: 5px;
+  background: rgba(13,12,16,.8); color: var(--accent);
+}
+.row-empty { color: var(--muted); font-size: var(--step-small); padding: 20px clamp(20px,4vw,56px); }
+
+/* ---------- divider: sprocket band ---------- */
+.band {
+  height: 54px; background: var(--surface); overflow: hidden;
+  display: flex; align-items: center; justify-content: center; gap: 22px;
+}
+.band .sprocket { width: 44px; height: 22px; }
+
+/* ---------- search ---------- */
+.search-sec { padding: 110px clamp(20px, 4vw, 56px); }
+.search-sec h2 { font-size: var(--step-head); font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
+.searchbox { display: flex; margin-top: 40px; max-width: 720px; }
+.searchbox input {
+  flex: 1; font: inherit; font-size: var(--step-lead);
+  background: var(--surface); color: var(--ink);
+  border: 0; border-radius: 12px 0 0 12px; padding: 18px 22px; min-width: 0;
+}
+.searchbox input::placeholder { color: var(--muted); }
+.searchbox button {
+  font: inherit; font-weight: 500; font-size: var(--step-small);
+  background: var(--accent); color: var(--accent-ink);
+  border: 0; border-radius: 0 12px 12px 0; padding: 0 30px; cursor: pointer;
+}
+#searchResults { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; margin-top: 36px; }
+
+/* ---------- api ---------- */
+.api-sec { padding: 100px clamp(20px, 4vw, 56px); background: var(--surface); }
+.api-sec h2 { font-size: var(--step-head); font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
+.api-sec .lead { color: var(--muted); margin-top: 18px; max-width: 56ch; }
+.api-table { width: 100%; margin-top: 48px; border-collapse: collapse; font-size: var(--step-small); }
+.api-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 0 20px 14px 0; }
+.api-table td { padding: 15px 20px 15px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.api-table td.d { color: var(--muted); }
+.api-table .m { font-weight: 500; white-space: nowrap; }
+.api-table .m.get { color: #7fd48a; } .api-table .m.post { color: var(--accent); }
+.api-table code { font-family: ui-monospace, monospace; color: var(--ink); word-break: break-all; font-size: .92em; } /* taste-skill-ignore: literal code */
+
+/* ---------- how ---------- */
+.how-sec { padding: 100px clamp(20px, 4vw, 56px); }
+.how-sec h2 { font-size: var(--step-head); font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
+.steps { margin: 48px 0 0; padding: 0; list-style: none; max-width: 860px; }
+.step {
+  display: flex; gap: 20px; align-items: flex-start;
+  padding: 26px 0;
+}
+.step::before {
+  content: ''; flex: none; width: 12px; height: 16px; border-radius: 3px;
+  background: var(--accent); margin-top: 9px;
+}
+.step h3 { font-size: var(--step-lead); font-weight: 500; }
+.step p { color: var(--muted); margin-top: 6px; max-width: 62ch; }
+.step code { font-family: ui-monospace, monospace; font-size: .9em; background: var(--surface); padding: 1px 6px; border-radius: 5px; } /* taste-skill-ignore: literal code */
+
+/* ---------- faq ---------- */
+.faq-sec { padding: 100px clamp(20px, 4vw, 56px); background: var(--surface); }
+.faq-sec h2 { font-size: var(--step-head); font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
+.faq { margin-top: 44px; max-width: 760px; }
+.faq details { padding-bottom: 4px; }
+.faq summary {
+  cursor: pointer; list-style: none; padding: 20px 0;
+  font-size: var(--step-lead); font-weight: 500; letter-spacing: -0.02em;
+  display: flex; justify-content: space-between; align-items: center; gap: 20px;
+}
+.faq summary::after { content: '+'; color: var(--accent); font-size: 1.4em; line-height: 1; transition: transform .2s; }
+.faq details[open] summary::after { transform: rotate(45deg); }
+.faq details p { color: var(--muted); padding: 0 0 22px; max-width: 64ch; }
+.faq summary::-webkit-details-marker { display: none; }
+
+/* ---------- footer ---------- */
+footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
+.mark-blocks { display: flex; gap: 4px; align-items: flex-end; height: 18svh; margin-bottom: 48px; }
+.mark-blocks span {
+  display: block; width: 8.5%; border-radius: 4px 4px 0 0;
+  background: var(--accent); opacity: .9;
+}
+.mark-blocks span:nth-child(3n) { background: var(--ink); opacity: .85; }
+.mark-blocks span:nth-child(4n) { background: var(--surface); opacity: 1; }
+.footer-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; font-size: var(--step-small); }
+.footer-grid h4 { font-size: var(--step-small); color: var(--muted); font-weight: 500; margin-bottom: 12px; }
+.footer-grid a { display: block; color: var(--ink); text-decoration: none; padding: 4px 0; opacity: .8; }
+.footer-grid a:hover { opacity: 1; color: var(--accent); }
+.copy { margin-top: 56px; padding-top: 24px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: var(--step-small); color: var(--muted); }
+@media (max-width: 720px) {
+  .footer-grid { grid-template-columns: 1fr 1fr; }
+  .band .sprocket { width: 30px; height: 15px; }
+  .band { gap: 14px; }
+}
+
+/* ---------- motion ---------- */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(26px); }
+  to { opacity: 1; transform: none; }
+}
+.hero-copy > * { animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
+.hero-copy p { animation-delay: .1s; }
+.hero-copy .hero-actions { animation-delay: .2s; }
+.stage-wrap { animation: rise .8s cubic-bezier(.2,.7,.2,1) .15s both; }
+
+.js .reveal { opacity: 0; transform: translateY(28px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); }
+.js .reveal.in { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .card img, .card .playbadge, .faq summary::after { transition: none; }
+  .hero-copy > *, .stage-wrap { animation: none; opacity: 1; transform: none; }
+  .js .reveal { opacity: 1; transform: none; transition: none; }
+}
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; padding-top: 120px; }
+  .filmstrip { display: none; }
+  .hero-copy h1 { font-size: clamp(2.6rem, 11vw, 4rem); }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="wordmark" href="#top">NET<b>MIRROR</b></a>
+  <ul>
+    <li><a href="#rows">Films &amp; series</a></li>
+    <li><a href="#netflixRow">Netflix</a></li>
+    <li><a href="#search">Search</a></li>
+    <li><a href="#api">API</a></li>
+    <li><a href="#faq">FAQ</a></li>
+  </ul>
+</nav>
+
+<header class="hero" id="top">
+  <div class="hero-copy">
+    <h1>Every film.<br>One player.</h1>
+    <p>Search any title, pick a quality and a language, press play. Free streams with subtitles and multi-language audio, straight from the browser.</p>
+    <div class="hero-actions">
+      <button class="btn btn-solid" id="watchFeatured"><span class="tri"></span>Watch featured</button>
+      <a class="btn btn-ghost" href="#rows">Browse the catalogue</a>
+    </div>
+  </div>
+  <div class="stage-wrap">
+    <div class="filmstrip" aria-hidden="true">
+      <div class="sprockets" id="stripA"></div>
+      <div class="sprockets" id="stripB"></div>
+    </div>
+    <div class="player-shell">
+      <div id="nm-player"></div>
+      <div id="subOverlay"></div>
+    </div>
+    <div class="now-line">
+      <span class="dot" id="nowDot" hidden></span>
+      <span class="t" id="nowTitle">Nothing playing yet</span>
+      <span class="meta" id="nowMeta"></span>
+    </div>
+    <div id="status">Pick a title below. The player is live.</div>
+    <div id="eps"></div>
+  </div>
+</header>
+
+<section class="band" aria-hidden="true">
+  <div class="sprocket-row" id="bandA"></div>
+</section>
+
+<section class="rows" id="rows">
+  <div class="row">
+    <div class="row-head"><h2>Trending this week</h2></div>
+    <div class="scroller" id="rowTrending"></div>
+  </div>
+  <div class="row" id="netflixRow">
+    <div class="row-head">
+      <h2>Netflix films</h2>
+      <button class="btn btn-ghost" id="netflixKind" style="padding:8px 16px">Series instead</button>
+    </div>
+    <div class="scroller" id="rowNetflix"></div>
+  </div>
+  <div class="row">
+    <div class="row-head"><h2>Netflix series</h2></div>
+    <div class="scroller" id="rowNetflixTv"></div>
+  </div>
+</section>
+
+<section class="band" aria-hidden="true">
+  <div class="sprocket-row" id="bandB"></div>
+</section>
+
+<section class="search-sec" id="search">
+  <h2>Find your next film.</h2>
+  <form class="searchbox" id="searchForm">
+    <input id="q" type="search" placeholder="A title, a year, a feeling…" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
+  <div id="searchResults"></div>
+</section>
+
+<section class="api-sec" id="api">
+  <h2>One API. Every title.</h2>
+  <p class="lead">The same catalogue that powers this page is available over plain HTTP. Resolve a title to a playable HLS stream, browse seasons and episodes, or pull the Netflix and trending rails — all JSON, all CORS-open.</p>
+  <table class="api-table">
+    <thead><tr><th>Method</th><th>Endpoint</th><th>Returns</th></tr></thead>
+    <tbody>
+      <tr><td class="m get">GET</td><td><code>/v1/search?q=inception</code></td><td class="d">TMDB multi-search: movies and series with posters</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/trending?type=all|movie|tv</code></td><td class="d">This week's trending titles</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/netflix?type=movie|tv&amp;page=1</code></td><td class="d">Netflix catalog: ~4,900 films, ~3,000 series</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/browse?meta=1&amp;limit=90</code></td><td class="d">The site's own homepage catalogue, title-enriched</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/play?title=…&amp;year=…&amp;type=movie|tv&amp;season=&amp;episode=</code></td><td class="d">Resolve any title to a streamable HLS URL, no TMDB id needed</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/movies/:tmdbId</code></td><td class="d">Movie play URL by TMDB id</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/tv/:tmdbId/seasons · /seasons/:s/episodes · /play?season=&amp;episode=</code></td><td class="d">Series browse and episode playback</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/item/:id · /item/:id/episodes · /item/:id/play</code></td><td class="d">Play by catalogue id, straight from the source site</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/subs/:tmdbId?type=&amp;season=&amp;episode=&amp;lang=en</code></td><td class="d">OpenSubtitles autofetch, returned as WebVTT</td></tr>
+      <tr><td class="m post">POST</td><td><code>/ingest</code></td><td class="d">Push a captured session (cookies + tokens) from the browser extension</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="how-sec">
+  <h2>From title to picture in four hops.</h2>
+  <ol class="steps">
+    <li class="step reveal"><div><h3>Search</h3><p>TMDB metadata gives every title a canonical name, year and poster. Query <code>/v1/search</code> or let the catalogue rails do it for you.</p></div></li>
+    <li class="step reveal"><div><h3>Resolve</h3><p>The adapter matches the title against the source catalogue, finds the episode or movie id, and caches the mapping so repeat lookups are instant.</p></div></li>
+    <li class="step reveal"><div><h3>Handshake</h3><p>A live session, captured by the browser extension, mints a short-lived stream token and locates the manifest on the delivery network.</p></div></li>
+    <li class="step reveal"><div><h3>Play</h3><p>The manifest is rewritten through the proxy: segments, alternate audio and subtitles all flow from one HLS URL that any player can read.</p></div></li>
+  </ol>
+</section>
+
+<section class="faq-sec" id="faq">
+  <h2>Questions, answered.</h2>
+  <div class="faq">
+    <details open><summary>Is it actually free?</summary><p>Yes. The streams are proxied from the source catalogue and played in your browser. No account, no signup, no payment.</p></details>
+    <details><summary>Where do the subtitles come from?</summary><p>Two places: caption tracks embedded in the stream's own playlist, and OpenSubtitles autofetch by TMDB id when a title ships without them. Both render as selectable subtitle tracks.</p></details>
+    <details><summary>What about quality and languages?</summary><p>Whatever the source provides. The quality menu lists every rendition in the manifest, typically 480p through 1080p — and the audio menu lists every language track, from English and Hindi to a dozen more on some titles.</p></details>
+    <details><summary>Do I need the browser extension?</summary><p>Only to feed the adapter a fresh session. Keep a source-site tab open and the extension captures cookies and tokens automatically; without it, playback stops when the session expires.</p></details>
+    <details><summary>Can I build on the API?</summary><p>Go ahead. Every endpoint is open CORS and returns JSON. Stream URLs are proxied HLS, so hls.js, mux-player, AVPlayer or VLC can all consume them directly.</p></details>
+  </div>
+</section>
+
+<footer>
+  <div class="mark-blocks" id="markBlocks" aria-hidden="true"></div>
+  <div class="footer-grid">
+    <div><h4>Watch</h4><a href="#rows">Trending</a><a href="#netflixRow">Netflix films</a><a href="#rows">Netflix series</a><a href="#search">Search</a></div>
+    <div><h4>Developers</h4><a href="#api">API reference</a><a href="#api">/v1/search</a><a href="#api">/v1/play</a><a href="#api">/ingest</a></div>
+    <div><h4>Player</h4><a href="#top">Quality select</a><a href="#top">Audio languages</a><a href="#top">Subtitles</a><a href="#top">Speed control</a></div>
+    <div><h4>Project</h4><a href="#faq">How it works</a><a href="#faq">FAQ</a><a href="#top">Back to top</a></div>
+  </div>
+  <div class="copy">
+    <span>© 2026 NetMirror adapter. Streams via NetMirror, metadata via TMDB.</span>
+    <span>For personal use. Take down requests honoured.</span>
+  </div>
+</footer>
+
+<script type="module" src="/player.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+// The player is a React island (site-src/player.tsx -> /player.js). It exposes
+// the media element as window.__nmVideo and the player store as window.__nmStore.
+let player = null;
+const statusEl = $('status');
+const status = (m, cls = '') => { statusEl.innerHTML = cls ? `<span class="${cls}">${m}</span>` : m; };
+const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- sprocket decoration ----
+for (const id of ['stripA', 'stripB', 'bandA', 'bandB']) {
+  const el = $(id);
+  const n = id.startsWith('band') ? 26 : 14;
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('span');
+    s.className = 'sprocket' + (i % 5 === 0 ? ' on' : '');
+    el.appendChild(s);
+  }
+}
+const NM = 'NETMIRROR';
+for (const ch of NM) {
+  const b = document.createElement('span');
+  b.style.height = 55 + ((ch.charCodeAt(0) * 37) % 45) + '%';
+  $('markBlocks').appendChild(b);
+}
+
+// ---- API helpers ----
+const api = (path) => {
+  const t = (location.hash || '').replace(/^#/, '');
+  return `${path}${path.includes('?') ? '&' : '?'}${t ? `token=${encodeURIComponent(t)}` : ''}`;
+};
+async function j(path) {
+  const r = await fetch(api(path));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error ?? `${r.status}`);
+  return d;
+}
+const poster = (p) => p ? p.replace('/w185/', '/w342/') : null;
+
+// Bind once the React island mounts the <video> element.
+function bindPlayer() {
+  if (player || !window.__nmVideo) return false;
+  player = window.__nmVideo;
+  player.addEventListener('timeupdate', onTimeUpdate);
+  player.addEventListener('error', onPlayerError);
+  return true;
+}
+const _bindPoll = setInterval(() => { if (bindPlayer()) clearInterval(_bindPoll); }, 150);
+
+// ---- OpenSubtitles overlay ----
+window._ctx = null;
+window._osCues = [];
+const subOverlay = $('subOverlay');
+function tsToSec(ts) {
+  const m = /(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})/.exec(ts.trim());
+  return m ? Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000 : 0;
+}
+function parseVtt(vtt) {
+  const cues = [];
+  for (const b of vtt.replace(/\r/g, '').split(/\n\s*\n/)) {
+    const lines = b.split('\n').map((l) => l.trim()).filter(Boolean);
+    const ti = lines.findIndex((l) => l.includes('-->'));
+    if (ti < 0) continue;
+    const [a2, z] = lines[ti].split('-->').map((s) => s.trim().split(/\s+/)[0]);
+    const text = lines.slice(ti + 1).join('\n');
+    if (a2 && z && text) cues.push({ start: tsToSec(a2), end: tsToSec(z), text });
+  }
+  return cues;
+}
+function onTimeUpdate() {
+  if (!player) return;
+  if (!window._osCues.length) { subOverlay.style.display = 'none'; return; }
+  const t = player.currentTime;
+  const cue = window._osCues.find((c) => t >= c.start && t < c.end);
+  if (cue) { subOverlay.textContent = cue.text; subOverlay.style.display = 'block'; }
+  else subOverlay.style.display = 'none';
+}
+async function fetchOSSubs(lang = 'en') {
+  const c = window._ctx;
+  if (!c?.tmdbId) { status('OS subs need a TMDB title (search/rail items only).', 'dim'); return; }
+  status(`Fetching OpenSubtitles ${lang}…`);
+  const q = `/v1/subs/${c.tmdbId}?type=${c.type}&lang=${lang}` +
+    (c.type === 'tv' ? `&season=${c.season}&episode=${c.episode}` : '');
+  try {
+    const r = await fetch(api(q));
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      status(`OS subs: ${d.error ?? r.status}${d.error === 'opensubtitles_key_missing' ? ' - add OPENSUBTITLES_API_KEY to .env' : ''}`, 'err');
+      return;
+    }
+    window._osCues = parseVtt(await r.text());
+    status(`OS subs loaded: ${window._osCues.length} cues (${lang}).`, 'ok');
+  } catch (e) { status(`OS subs failed: ${e.message}`, 'err'); }
+}
+window.addEventListener('nm:fetch-subs', () => fetchOSSubs());
+
+function onPlayerError(e) {
+  status(`Player error: ${e?.message ?? 'media download failed'}`, 'err');
+}
+
+function teardown() {
+  window.dispatchEvent(new CustomEvent('nm:set-source', { detail: '' }));
+  window._osCues = [];
+  window._ctx = null;
+  subOverlay.style.display = 'none';
+  $('nowDot').hidden = true;
+  $('nowTitle').textContent = 'Nothing playing yet';
+  $('nowMeta').textContent = '';
+  $('eps').innerHTML = '';
+}
+
+function setNow(r, extra = '') {
+  $('nowDot').hidden = false;
+  $('nowTitle').textContent = r.title;
+  $('nowMeta').textContent = `${r.type === 'tv' ? 'Series' : 'Film'}${r.year ? ` · ${r.year}` : ''}${extra}`;
+}
+
+function play(url) {
+  status('Loading stream…');
+  window.dispatchEvent(new CustomEvent('nm:set-source', { detail: url }));
+  setTimeout(() => player?.play?.().catch(() => {}), 300);
+}
+
+async function resolveAndPlay(moviePath, tvPath, r, season, episode) {
+  teardown();
+  setNow(r, season ? ` · S${season}E${episode}` : '');
+  window._ctx = r.type === 'tv'
+    ? { tmdbId: r.tmdbId, type: 'tv', season: Number(season), episode: Number(episode) }
+    : { tmdbId: r.tmdbId, type: 'movie' };
+  status(`Resolving ${r.title}${season ? ` S${season}E${episode}` : ''}…`);
+  try {
+    const path = r.type === 'tv'
+      ? `/v1/tv/${r.tmdbId}/seasons/${season}/episodes/${episode}`
+      : `/v1/movies/${r.tmdbId}`;
+    const d = await j(path);
+    play(d.sources[0].url);
+  } catch (e) { status(`Resolve failed: ${e.message}`, 'err'); }
+}
+
+async function playMovie(r) { await resolveAndPlay(null, null, r); }
+
+async function pickSeries(r) {
+  teardown();
+  setNow(r);
+  status(`Loading seasons for ${r.title}…`);
+  try {
+    const { seasons } = await j(`/v1/tv/${r.tmdbId}/seasons`);
+    if (!seasons.length) { status('No seasons in catalogue.', 'err'); return; }
+    const eps = $('eps');
+    eps.innerHTML = '';
+    const sel = document.createElement('select');
+    sel.style.cssText = 'background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:var(--step-small)';
+    sel.innerHTML = seasons.map((s) => `<option value="${s.season}">Season ${s.season}${s.episodes ? ` (${s.episodes} eps)` : ''}</option>`).join('');
+    const list = document.createElement('div');
+    list.id = 'epList';
+    list.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:240px;overflow:auto';
+    eps.append(sel, list);
+    const loadEps = async () => {
+      list.innerHTML = '<div style="color:var(--muted);font-size:var(--step-small)">Loading episodes…</div>';
+      try {
+        const { episodes } = await j(`/v1/tv/${r.tmdbId}/seasons/${sel.value}/episodes`);
+        list.innerHTML = '';
+        for (const e of episodes) {
+          const b = document.createElement('button');
+          b.innerHTML = `<b>E${e.episode}</b> · ${escapeHtml(e.title)} <span class="em">${e.duration ?? ''}</span>`;
+          b.onclick = () => resolveAndPlay(null, null, r, sel.value, e.episode);
+          list.appendChild(b);
+        }
+      } catch (e2) { list.innerHTML = `<div style="color:#ff7a7a;font-size:var(--step-small)">${escapeHtml(e2.message)}</div>`; }
+    };
+    sel.onchange = loadEps;
+    loadEps();
+    status(`Pick an episode of ${r.title}.`);
+  } catch (e) { status(`Seasons failed: ${e.message}`, 'err'); }
+}
+
+function openTitle(r) {
+  if (r.type === 'tv') pickSeries(r); else playMovie(r);
+  document.querySelector('.hero').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ---- poster cards ----
+function cardEl(r) {
+  const a = document.createElement('a');
+  a.className = 'card';
+  a.href = '#top';
+  const img = poster(r.poster);
+  a.innerHTML = `<div class="ph">
+      ${img ? `<img src="${img}" loading="lazy" alt="${escapeHtml(r.title)}">` : ''}
+      <span class="kind">${r.type === 'tv' ? 'SERIES' : 'FILM'}</span>
+      <span class="playbadge"></span>
+    </div>
+    <div class="ct"><div class="t">${escapeHtml(r.title)}</div>
+    <div class="m">${r.year ?? ''}</div></div>`;
+  a.onclick = (e) => { e.preventDefault(); openTitle(r); };
+  return a;
+}
+function fillRow(el, items) {
+  el.innerHTML = '';
+  if (!items.length) { el.innerHTML = ''; return; }
+  for (const r of items) el.appendChild(cardEl(r));
+}
+
+// ---- rows ----
+async function loadTrending() {
+  const el = $('rowTrending');
+  el.innerHTML = '<div class="row-empty">Loading…</div>';
+  try {
+    const { results } = await j('/v1/trending?type=all');
+    el.innerHTML = '';
+    for (const r of results.slice(0, 20)) el.appendChild(cardEl(r));
+    revealCards(el);
+    if (!results.length) el.innerHTML = '<div class="row-empty">Trending unavailable right now.</div>';
+  } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
+}
+let netflixKind = 'movie';
+async function loadNetflixRow() {
+  const el = $('rowNetflix');
+  el.innerHTML = '<div class="row-empty">Loading…</div>';
+  try {
+    const { results, total } = await j(`/v1/netflix?type=${netflixKind}&page=1`);
+    el.innerHTML = '';
+    for (const r of results.slice(0, 20)) el.appendChild(cardEl(r));
+    revealCards(el);
+    $('netflixKind').textContent = netflixKind === 'movie' ? 'Series instead' : 'Films instead';
+    window._nfTotal = total;
+  } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
+}
+$('netflixKind').onclick = () => {
+  netflixKind = netflixKind === 'movie' ? 'tv' : 'movie';
+  loadNetflixRow();
+};
+async function loadNetflixTv() {
+  const el = $('rowNetflixTv');
+  el.innerHTML = '<div class="row-empty">Loading…</div>';
+  try {
+    const { results } = await j('/v1/netflix?type=tv&page=1');
+    el.innerHTML = '';
+    for (const r of results.slice(0, 20)) el.appendChild(cardEl(r));
+    revealCards(el);
+  } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
+}
+
+// ---- search ----
+$('searchForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return;
+  const el = $('searchResults');
+  el.innerHTML = '<div class="row-empty">Searching…</div>';
+  try {
+    const { results } = await j(`/v1/search?q=${encodeURIComponent(q)}`);
+    el.innerHTML = '';
+    if (!results.length) { el.innerHTML = '<div class="row-empty">No matches.</div>'; return; }
+    for (const r of results) el.appendChild(cardEl(r));
+    revealCards(el);
+  } catch (err) { el.innerHTML = `<div class="row-empty">${escapeHtml(err.message)}</div>`; }
+});
+
+// ---- featured ----
+$('watchFeatured').onclick = async () => {
+  try {
+    const { results } = await j('/v1/trending?type=all');
+    const first = results.find((r) => r.type === 'movie') ?? results[0];
+    if (first) openTitle(first);
+  } catch (e) { status(`Featured failed: ${e.message}`, 'err'); }
+};
+
+// ---- scroll reveals ----
+const io = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+  }
+}, { threshold: 0.12 });
+function watchReveals(scope = document) {
+  scope.querySelectorAll('.reveal:not(.in)').forEach((el) => io.observe(el));
+}
+function revealCards(rowEl) {
+  [...rowEl.querySelectorAll('.card')].forEach((c, i) => {
+    c.classList.add('reveal');
+    c.style.transitionDelay = `${Math.min(i, 10) * 45}ms`;
+    io.observe(c);
+  });
+}
+document.querySelectorAll(
+  '.row, .row-head, .search-sec > *, .api-sec > *, .how-sec > *, .faq-sec > *, .faq details, footer > *'
+).forEach((el) => el.classList.add('reveal'));
+watchReveals();
+
+loadTrending();
+loadNetflixRow();
+loadNetflixTv();
+</script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Session Ingest</title>
+  <style>
+    body { font-family: ui-monospace, monospace; background:#111; color:#ddd; padding:24px; line-height:1.6; max-width:720px; }
+    a.bm { display:inline-block; padding:10px 16px; background:#2d7d46; color:#fff;
+           text-decoration:none; border-radius:6px; font-weight:700; }
+    a.bm:active { background:#245f36; }
+    #base { width:100%; padding:6px; background:#1b1b1b; color:#ddd; border:1px solid #333; }
+    pre { background:#1b1b1b; padding:10px; border:1px solid #333; overflow:auto; }
+    .err { color:#f66 } .ok { color:#6f6 } .dim { color:#888 }
+  </style>
+</head>
+<body>
+  <h2>Session Ingest</h2>
+
+  <p class="dim">1. Set the adapter base. 2. Drag the button to your bookmarks bar.
+     3. Log in on net11.cc and open a title so the player is running (pass any captcha first).
+     4. Click the bookmark. 5. Paste the token into the player page URL hash.</p>
+
+  <p><input id="base" value="http://localhost:3000"></p>
+
+  <p><a class="bm" id="bm" href="#">Capture session</a></p>
+
+  <p class="dim">The bookmark rotates t_hash via /p.php first, then reads document.cookie
+     and POSTs the jar to the adapter. It also scrapes the gateway iframe and the site epoch.</p>
+
+  <pre id="out">idle</pre>
+
+  <p><a id="go" href="index.html" class="dim">→ open player page</a></p>
+
+  <h3>Manual paste (captures HttpOnly cookies too)</h3>
+  <p class="dim">DevTools → Network → any net11.cc request → copy the full <code>Cookie</code>
+     request header (it includes HttpOnly values like cf_clearance that document.cookie hides).
+     Paste it here with your User-Agent.</p>
+  <textarea id="jar" rows="4" style="width:100%;background:#1b1b1b;color:#ddd;border:1px solid #333"></textarea>
+  <p><input id="ua" placeholder="User-Agent (copy from the same request)" style="width:100%;padding:6px;background:#1b1b1b;color:#ddd;border:1px solid #333">
+     <button id="send">Ingest pasted jar</button></p>
+  <pre id="out2"></pre>
+
+  <script>
+    const base = document.getElementById('base');
+    const bm = document.getElementById('bm');
+    const out = document.getElementById('out');
+
+    base.value = localStorage.getItem('adapterBase') || 'http://localhost:3000';
+    base.oninput = () => { localStorage.setItem('adapterBase', base.value); build(); };
+
+    function build() {
+      const b = base.value.replace(/\/$/, '');
+      bm.href = `javascript:(async()=>{
+        const f=document.querySelector('iframe[src*="id="]')?.src||'';
+        const gw=(f.match(/^https:\\/\\/(net\\d+\\.cc)/)||[])[1];
+        const id=(f.match(/[?&]id=(\\d+)/)||[])[1];
+        const ep=(document.documentElement.innerHTML.match(/t=(\\d{10})/)||[])[1];
+        await fetch('/p.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-Requested-With':'XMLHttpRequest'},body:'r=n'});
+        const r=await fetch('${b}/v1/session/ingest',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({jar:document.cookie,ua:navigator.userAgent,origin:location.origin,
+            gateway:gw&&'https://'+gw,probeId:id,epoch:ep})});
+        const t=await r.text();
+        try{const j=JSON.parse(t); if(j.token) localStorage.setItem('lastToken', j.token);}catch(e){}
+        prompt('ingest '+r.status, t);
+      })();`;
+    }
+    build();
+
+    window.addEventListener('focus', async () => {
+      const tok = localStorage.getItem('lastToken');
+      if (!tok) return;
+      out.textContent = 'last token: ' + tok;
+      document.getElementById('go').href = `index.html#${tok}`;
+    });
+
+    document.getElementById('send').onclick = async () => {
+      const jar = document.getElementById('jar').value.trim();
+      const ua = document.getElementById('ua').value.trim() || navigator.userAgent;
+      const r = await fetch(`${base.value.replace(/\/$/, '')}/v1/session/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jar, ua, origin: location.origin === 'null' ? 'https://net11.cc' : 'https://net11.cc' }),
+      });
+      const t = await r.text();
+      document.getElementById('out2').textContent = `${r.status} ${t}`;
+      try {
+        const j = JSON.parse(t);
+        if (j.token) {
+          localStorage.setItem('lastToken', j.token);
+          document.getElementById('go').href = `index.html#${j.token}`;
+        }
+      } catch {}
+    };
+  </script>
+</body>
+</html>
