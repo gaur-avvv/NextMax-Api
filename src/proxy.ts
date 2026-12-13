@@ -5,7 +5,7 @@ import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolvePlaylists,
 import { gatewayCandidates, getGateway, saveGateway } from './store.js';
 import { mintToken, verifyToken } from './token.js';
 import { pickUA } from './uas.js';
-import { get as liveGet, refreshSession } from './live.js';
+import { get as liveGet, forClaims, refreshSession } from './live.js';
 import type { ResourceKind, Session } from './types.js';
 import { srtToVtt } from './text.js';
 
@@ -85,12 +85,15 @@ const h = (fn: (req: import('express').Request, res: import('express').Response)
 const NET_HOST = /(^|\.)net\d+\.cc$/i;
 const PRIVATE_HOST = /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1)/i;
 
-function upstreamHeaders(s: Session, kind: ResourceKind, range?: string, targetHost?: string) {
-  const onNet = targetHost ? NET_HOST.test(targetHost) : true;
+function upstreamHeaders(s: Session, kind: ResourceKind, range?: string, target?: URL) {
+  const host = target?.hostname ?? '';
+  const onNet = host ? NET_HOST.test(host) : true;
+  // /pv/hls/* requires Referer of the pv player page and rejects Origin.
+  const isPv = !!target && target.pathname.startsWith('/pv/');
   return {
     'User-Agent': pickUA(),
-    'Referer': `${s.gateway}/`,
-    'Origin': s.gateway,
+    'Referer': isPv ? `${target!.origin}/pv/player.php` : `${s.gateway}/`,
+    ...(isPv ? {} : { 'Origin': s.gateway }),
     // Cookie jar only ever goes to net*.cc — CDN hosts get the `in` token in the URL.
     ...(onNet ? { 'Cookie': s.cookieJar } : {}),
     'Accept': kind === 'manifest' ? 'application/vnd.apple.mpegurl,*/*' : '*/*',
@@ -105,7 +108,7 @@ function upstreamHeaders(s: Session, kind: ResourceKind, range?: string, targetH
 // live inside the VTT, so the fragment duration is nominal.
 proxy.get('/v1/proxy/netmirror/sub/:payload', h(async (req, res) => {
   const claims = verifyToken(String(req.query.token));
-  if (!claims || !liveGet(claims.sid)) {
+  if (!claims || !forClaims(claims)) {
     res.setHeader('X-Adapter-Error', 'TokenExpired');
     return res.status(401).json({ error: 'token_expired' });
   }
@@ -134,7 +137,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
     return res.status(401).json({ error: 'token_expired' });
   }
 
-  let session = liveGet(claims.sid);
+  let session = forClaims(claims);
   if (!session) {
     res.setHeader('X-Adapter-Error', 'SessionLost');
     return res.status(409).json({ error: 'session_lost' });
@@ -160,7 +163,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
 
   const range = req.headers.range;
   let r = await client.get(target, {
-    headers: { ...upstreamHeaders(session, kind, range, parsed.hostname), ...srtHeaders },
+    headers: { ...upstreamHeaders(session, kind, range, parsed), ...srtHeaders },
     responseType: wantsText ? 'text' : 'stream',
   });
 
@@ -168,7 +171,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
     (r.data as { destroy?: () => void })?.destroy?.();
     session = await refreshSession(session);
     r = await client.get(target, {
-      headers: { ...upstreamHeaders(session, kind, range, parsed.hostname), ...srtHeaders },
+      headers: { ...upstreamHeaders(session, kind, range, parsed), ...srtHeaders },
       responseType: wantsText ? 'text' : 'stream',
     });
 
@@ -200,7 +203,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
       // Rotate the session hash and retry once before giving up.
       session = await refreshSession(session);
       const rr = await client.get(target, {
-        headers: { ...upstreamHeaders(session, kind, range, parsed.hostname), 'Accept-Encoding': 'identity' },
+        headers: { ...upstreamHeaders(session, kind, range, parsed), 'Accept-Encoding': 'identity' },
         responseType: 'text',
       });
       body = rr.status === 200 ? String(rr.data ?? '') : '';
@@ -212,7 +215,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
     const out = rewriteManifest(
       body, target,
       `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`,
-      mintToken(session.id),
+      mintToken(session.id, session),
     );
 
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
@@ -241,7 +244,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
 // Lazy master-manifest route: performs the play handshake, then serves the rewritten manifest.
 proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   const claims = verifyToken(req.params.token);
-  const session = claims ? liveGet(claims.sid) : undefined;
+  const session = claims ? forClaims(claims) : undefined;
   if (!session) return res.status(401).json({ error: 'session_expired' });
 
   // Accept optional .m3u8 suffix (strict players require the extension).
@@ -270,7 +273,7 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
     if (!pls.length) continue;
     const fetched = await Promise.all(pls.map(async (pl) => {
       const rr = await client.get(pl.url, {
-        headers: upstreamHeaders(session, 'manifest', undefined, new URL(pl.url).hostname),
+        headers: upstreamHeaders(session, 'manifest', undefined, new URL(pl.url)),
       });
       if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
       const body = String(rr.data ?? '');
@@ -285,7 +288,7 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   await saveGateway(session, session.gateway);
 
   const proxyBase = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
-  const sessToken = mintToken(session.id);
+  const sessToken = mintToken(session.id, session);
   const merged = mergeMasters(masters.map((m) => ({
     ...m,
     rewritten: rewriteManifest(m.body, m.url, proxyBase, sessToken),

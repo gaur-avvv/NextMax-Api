@@ -31,7 +31,7 @@ export function mapSource(
 ): SourceResponse {
   // .m3u8 suffix: strict players (mux-player, AVPlayer, VLC) sniff the
   // container by extension; hls.js doesn't care either way.
-  const streamUrl = `${base}/v1/stream/${mintToken(session.id)}/${episodeId}.m3u8`;
+  const streamUrl = `${base}/v1/stream/${mintToken(session.id, session)}/${episodeId}.m3u8`;
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
   return {

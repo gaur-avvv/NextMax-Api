@@ -30,4 +30,5 @@ export interface PlayMeta {
   lang?: { l: string; s: string }[];
   season?: { s: string; id: string }[];
   episodes?: { id: string; t: string; s: string; ep: string }[];
+  suggest?: { id: string }[];
 }

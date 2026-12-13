@@ -132,7 +132,7 @@ ingest.post('/v1/session/ingest', async (req, res) => {
 
   res.json({
     id: session.id,
-    token: mintToken(session.id),
+    token: mintToken(session.id, session),
     boundTo,
     gateway: session.gateway,
     probeId: session.probeId,

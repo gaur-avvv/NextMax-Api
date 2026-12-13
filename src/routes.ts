@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { mapSource, reqBase } from './omss.js';
-import { browseHome, client, discoverGateway, gatewayPlayPage, mintInToken, modalInfo, postMeta, rawGet, resolveContent, resolveManifestUrl, resolveStreamManifest, search, seasonEpisodes } from './netmirror.js';
+import { browseHome, browseSections, client, discoverGateway, gatewayPlayPage, mintInToken, modalInfo, postMeta, rawGet, resolveContent, resolveManifestUrl, resolveStreamManifest, search, seasonEpisodes } from './netmirror.js';
 import { kv } from './store.js';
 import { config, TTL } from './config.js';
-import { tmdbMeta, tmdbNetflix, tmdbSearch, tmdbTrending } from './tmdb.js';
+import { tmdbCatalog, tmdbMatch, tmdbMeta, tmdbNetflix, tmdbSearch, tmdbTrending } from './tmdb.js';
 import { fetchSubtitleVtt } from './subs.js';
 import { verifyToken } from './token.js';
-import { get as liveGet, latest as liveLatest, refreshSession } from './live.js';
+import { get as liveGet, forClaims, latest as liveLatest, refreshSession } from './live.js';
 import { pickUA } from './uas.js';
 import type { Platform, Session } from './types.js';
 
@@ -28,7 +28,7 @@ function session(req: Request): Session | null {
   if (tok) {
     const claims = verifyToken(tok);
     if (claims) {
-      const s = liveGet(claims.sid);
+      const s = forClaims(claims);
       if (s) return s;
     }
   }
@@ -71,7 +71,7 @@ api.get('/v1/search', h(async (req, res) => {
 api.get('/v1/trending', h(async (req, res) => {
   const kind = ['movie', 'tv', 'all'].includes(String(req.query.type))
     ? String(req.query.type) as 'movie' | 'tv' | 'all' : 'all';
-  res.json({ results: await tmdbTrending(kind) });
+  res.json({ results: await tmdbTrending(kind, Number(req.query.page) || 1) });
 }));
 
 // Shared series-episode play resolution used by both TV play routes.
@@ -113,6 +113,18 @@ api.get('/v1/netflix', h(async (req, res) => {
   const kind = req.query.type === 'tv' ? 'tv' : 'movie';
   const page = Math.max(1, Number(req.query.page ?? 1) || 1);
   res.json(await tmdbNetflix(kind, page));
+}));
+
+// Provider rails from TMDB discover: prime / hotstar / lionsgate / netflix,
+// each covering both US and IN catalogs where TMDB has data.
+api.get('/v1/catalog/:provider', h(async (req, res) => {
+  const provider = String(req.params.provider ?? '');
+  const kind = req.query.type === 'tv' ? 'tv' : 'movie';
+  const page = Math.max(1, Number(req.query.page ?? 1) || 1);
+  if (!['prime', 'hotstar', 'lionsgate', 'netflix'].includes(provider)) {
+    return res.status(404).json({ error: 'unknown_provider' });
+  }
+  res.json(await tmdbCatalog(provider, kind, page));
 }));
 
 api.get('/v1/tv/:tmdbId/play', h(async (req, res) => {
@@ -260,6 +272,48 @@ api.get('/v1/browse', h(async (req, res) => {
   res.json({ items: slice, total: items.length, enriched: slice.length });
 }));
 
+// The source site's own storefront rows: /pv/homepage.php?ott=pv|nf|lg|dp.
+// Returns section names + internal ids only; enrich lazily via /v1/section-items.
+api.get('/v1/sections', h(async (req, res) => {
+  const s = session(req);
+  if (!s) return noSession(res);
+  const ott = ['pv', 'nf', 'lg', 'dp'].includes(String(req.query.ott))
+    ? String(req.query.ott) : 'pv';
+  res.json({ ott, sections: await browseSections(s, ott) });
+}));
+
+// Enrich a batch of catalogue ids (one section's worth) into playable cards.
+api.get('/v1/section-items', h(async (req, res) => {
+  const s = session(req);
+  if (!s) return noSession(res);
+  const ids = String(req.query.ids ?? '')
+    .split(',').map((x) => x.trim()).filter(Boolean).slice(0, 24);
+  const items: {
+    id: string; title: string; year: string; type: 'movie' | 'tv';
+    poster: string; tmdbId: number | null;
+  }[] = [];
+  const CONC = 3;
+  for (let i = 0; i < ids.length; i += CONC) {
+    const batch = await Promise.all(ids.slice(i, i + CONC).map(async (id) => {
+      const d = await postMeta(id, s).catch(() => null);
+      if (!d || d.status !== 'y' || !d.title) return null;
+      const type = (d.type === 't' ? 'tv' : 'movie') as 'movie' | 'tv';
+      // TMDB-map where possible; unmatched titles keep direct catalogue data.
+      const tm = await tmdbMatch(d.title, d.year, type).catch(() => null);
+      return {
+        id,
+        title: tm?.title ?? d.title ?? '',
+        year: tm?.year ? String(tm.year) : (d.year ?? ''),
+        type,
+        poster: tm?.poster ?? `https://imgcdn.kim/pv/341/${id}.jpg`,
+        tmdbId: tm?.tmdbId ?? null,
+      };
+    }));
+    items.push(...batch.filter((x): x is NonNullable<typeof x> => !!x));
+  }
+  res.json({ items });
+}));
+
 // Direct-catalogue item endpoints keyed by internalId (data-post).
 api.get('/v1/item/:id', h(async (req, res) => {
   const s = session(req);
@@ -276,6 +330,7 @@ api.get('/v1/item/:id', h(async (req, res) => {
       season: Number(String(x.s).replace(/\D/g, '')),
       episodes: Number(String((x as { ep?: string }).ep ?? '0').replace(/\D/g, '')) || null,
     })),
+    suggest: (d.suggest ?? []).map((x) => x.id).filter(Boolean),
   });
 }));
 
@@ -390,7 +445,7 @@ api.post('/v1/refresh/:id', h(async (req, res) => {
   let s: Session | null | undefined;
   if (req.params.id === 'self') {
     const claims = verifyToken(String(req.query.token ?? ''));
-    s = claims ? liveGet(claims.sid) : null;
+    s = claims ? forClaims(claims) : null;
   } else {
     s = liveGet(req.params.id);
   }

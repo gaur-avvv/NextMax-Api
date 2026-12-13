@@ -96,12 +96,17 @@ export async function search(title: string, s: Session): Promise<{ id: string; t
 
 export async function postMeta(id: string, s: Session): Promise<PlayMeta | null> {
   return cached(`nm:post:${id}`, 1800, async () => {
-    const r = await apiClient.get(`${s.origin}/post.php`, {
-      headers: headers(s),
-      params: { id, t: s.epoch },
-    });
-    if (r.status !== 200 || !r.data || r.data.status !== 'y') return null;
-    return r.data as PlayMeta;
+    // The frontend moved to /pv/* — try it first, then the legacy root path.
+    for (const base of ['/pv/post.php', '/post.php']) {
+      const r = await apiClient.get(`${s.origin}${base}`, {
+        headers: headers(s),
+        params: { id, t: s.epoch },
+      });
+      if (r.status === 200 && r.data?.status === 'y' && !r.data.error) {
+        return r.data as PlayMeta;
+      }
+    }
+    return null;
   });
 }
 
@@ -174,8 +179,10 @@ export async function resolveManifestUrl(
     html.match(new RegExp(`<body[^>]*\\b${n}="([^"]*)"`, 'i'))?.[1] ?? null;
   const time = attr('data-time');
   const h = attr('data-h');
-  const title = attr('data-title');
-  if (!time || !h || !title) return null;
+  // data-title is empty on some titles — the site's own player passes it
+  // through as `t=` regardless, so only time/h are required.
+  const title = attr('data-title') ?? '';
+  if (!time || !h) return null;
 
   const u = new URL('/playlist.php', gateway);
   u.searchParams.set('id', episodeId);
@@ -212,23 +219,52 @@ export async function browseHome(s: Session) {
   return [...items.values()];
 }
 
+export interface HomeSection {
+  name: string;
+  ids: string[];
+}
+
+// /pv/homepage.php?ott=<pv|nf|lg|dp> returns the storefront's own rows:
+// { slider: [...], post: [{ ids: "csv", cate: "Section name" }] }.
+export async function browseSections(s: Session, ott = 'pv'): Promise<HomeSection[]> {
+  return (await cached(`nm:sections:${s.origin}:${ott}`, 600, async () => {
+    const r = await apiClient.get(`${s.origin}/pv/homepage.php`, {
+      headers: headers(s),
+      params: { ott },
+    });
+    if (r.status !== 200) return null;
+    const rows = (r.data?.post ?? []) as { ids?: string; cate?: string }[];
+    const out: HomeSection[] = [];
+    for (const row of rows) {
+      const ids = String(row.ids ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (ids.length) out.push({ name: row.cate?.trim() || 'More to watch', ids });
+    }
+    return out;
+  })) ?? [];
+}
+
 // episodes.php?s=<seasonPostId>&series=<seriesId>&t=<epoch>&page=<n> returns one
 // page of a season's episodes; page while nextPageShow=="1".
 export async function seasonEpisodes(
   s: Session, seriesId: string, seasonId: string,
 ): Promise<{ id: string; t: string; s: string; ep: string }[]> {
-  const key = `nm:eps:${seriesId}:${seasonId}`;
+  const key = `nm:epsx:${seriesId}:${seasonId}`;
   return (await cached(key, 3600, async () => {
     const out: { id: string; t: string; s: string; ep: string }[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const r = await apiClient.get(`${s.origin}/episodes.php`, {
-        headers: headers(s),
-        params: { s: seasonId, series: seriesId, t: s.epoch, page },
-      });
-      if (r.status !== 200) break;
-      const eps = (r.data?.episodes ?? []) as typeof out;
-      out.push(...eps.filter((e) => e?.id));
-      if (String(r.data?.nextPageShow) !== '1' || !r.data?.nextPage) break;
+    // PV-era ids live under /pv/episodes.php; legacy ids under /episodes.php.
+    for (const base of ['/pv/episodes.php', '/episodes.php']) {
+      out.length = 0;
+      for (let page = 1; page <= 10; page++) {
+        const r = await apiClient.get(`${s.origin}${base}`, {
+          headers: headers(s),
+          params: { s: seasonId, series: seriesId, t: s.epoch, page },
+        });
+        if (r.status !== 200) break;
+        const eps = (r.data?.episodes ?? []) as typeof out;
+        out.push(...eps.filter((e) => e?.id));
+        if (String(r.data?.nextPageShow) !== '1' || !r.data?.nextPage) break;
+      }
+      if (out.length) break;
     }
     return out;
   })) ?? [];
@@ -262,20 +298,8 @@ export interface ResolvedPlaylist {
 // real m3u8 URLs (relative to the gateway, carrying the `in` token) and whose
 // tracks[] carries captions (srt) + thumbnail vtt. Each source is one quality
 // (Full HD / Mid HD / Low HD) — its m3u8 is itself a master playlist.
-export async function resolvePlaylists(
-  s: Session, gateway: string, episodeId: string, inToken: string,
-): Promise<ResolvedPlaylist[]> {
-  const plUrl = await resolveManifestUrl(s, gateway, episodeId, inToken);
-  if (!plUrl) return [];
-
-  const r = await apiClient.get(plUrl, {
-    headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
-    responseType: 'text',
-  });
-  if (r.status !== 200) return [];
-
-  const text = String(r.data ?? '');
-  if (text.includes('#EXTM3U')) return [{ url: plUrl, tracks: [] }];
+function parsePlaylistJson(text: string, base: string): ResolvedPlaylist[] {
+  if (text.includes('#EXTM3U')) return [{ url: base, tracks: [] }];
 
   let arr: unknown;
   try { arr = JSON.parse(text); } catch { return []; }
@@ -289,7 +313,7 @@ export async function resolvePlaylists(
   for (const item of list) {
     for (const src of item.sources ?? []) {
       if (!src.file) continue;
-      const abs = new URL(src.file, gateway).href;
+      const abs = new URL(src.file, base).href;
       if (seen.has(abs)) continue;
       seen.add(abs);
       out.push({
@@ -301,6 +325,37 @@ export async function resolvePlaylists(
     }
   }
   return out;
+}
+
+export async function resolvePlaylists(
+  s: Session, gateway: string, episodeId: string, inToken: string,
+): Promise<ResolvedPlaylist[]> {
+  // PV-era catalogue ids are served directly by /pv/playlist.php — no play.php
+  // handshake or `in` token needed. Try gateway then origin before the legacy flow.
+  for (const base of [gateway, s.origin]) {
+    try {
+      const r = await apiClient.get(`${base}/pv/playlist.php`, {
+        headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
+        params: { id: episodeId },
+        responseType: 'text',
+      });
+      if (r.status === 200) {
+        const out = parsePlaylistJson(String(r.data ?? ''), base);
+        if (out.length) return out;
+      }
+    } catch { /* try next base */ }
+  }
+
+  const plUrl = await resolveManifestUrl(s, gateway, episodeId, inToken);
+  if (!plUrl) return [];
+
+  const r = await apiClient.get(plUrl, {
+    headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
+    responseType: 'text',
+  });
+  if (r.status !== 200) return [];
+
+  return parsePlaylistJson(String(r.data ?? ''), gateway);
 }
 
 export async function resolvePlaylist(
@@ -337,7 +392,7 @@ export async function gatewayPlayPage(
     VideoID: ctxFor('VideoID'), gettitle: ctxFor('gettitle'),
     t: ctxFor('var t'), hh: ctxFor('hh'),
   };
-  return { status: r.status, m3u8, phpRefs, vars, setupCtx, body: body.slice(0, 8000) };
+  return { status: r.status, m3u8, phpRefs, vars, setupCtx, body: body.slice(0, 120000) };
 }
 
 export async function resolveContent(

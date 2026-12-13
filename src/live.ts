@@ -24,7 +24,7 @@ function persist() {
 export const put = (s: Session) => {
   live.set(s.id, s);
   persist();
-  void store.set(RKEY(s.id), JSON.stringify(s), 3600).catch(() => {});
+  void store.set(RKEY(s.id), JSON.stringify(s), 12 * 3600).catch(() => {});
 };
 export const get = (id: string) => {
   const s = live.get(id);
@@ -57,6 +57,12 @@ void (async () => {
     }
   } catch {}
 })();
+
+// Resolve the session for a verified token: prefer the live (possibly rotated)
+// instance, fall back to the snapshot embedded in the token for serverless.
+export function forClaims(c: { sid: string; s?: Session }): Session | undefined {
+  return get(c.sid) ?? c.s;
+}
 
 export const latest = (): Session | undefined => {
   let best: Session | undefined;
@@ -108,6 +114,6 @@ export async function refreshSession(s: Session): Promise<Session> {
 }
 
 setInterval(() => {
-  const cutoff = Date.now() - 30 * 60_000;
+  const cutoff = Date.now() - 12 * 60 * 60_000;
   for (const [id, s] of live) if (s.mintedAt < cutoff) drop(id);
 }, 5 * 60_000).unref();

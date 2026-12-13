@@ -5,7 +5,7 @@ import { api } from './routes.js';
 import { proxy } from './proxy.js';
 import { ingest } from './ingest.js';
 
-const app = express();
+export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json());
@@ -27,4 +27,8 @@ app.use(proxy);
 
 app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
 
-app.listen(config.port, () => console.log(`adapter on ${config.publicBase}`));
+// Long-lived hosts (local dev, docker, VPS) listen directly; serverless
+// platforms (Vercel) import `app` as the request handler instead.
+if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+  app.listen(config.port, () => console.log(`adapter on ${config.publicBase}`));
+}

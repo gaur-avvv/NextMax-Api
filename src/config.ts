@@ -8,11 +8,16 @@ function req(name: string): string {
 
 export const config = {
   port: Number(process.env.PORT ?? 3000),
-  publicBase: (process.env.PUBLIC_BASE ?? 'http://localhost:3000').replace(/\/$/, ''),
-  redisUrl: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+  publicBase: (process.env.PUBLIC_BASE
+    ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
+  ).replace(/\/$/, ''),
+  // No Redis on serverless unless explicitly configured — the memory fallback
+  // plus session snapshots embedded in stream tokens keep playback working.
+  redisUrl: process.env.REDIS_URL ?? (process.env.VERCEL ? '' : 'redis://127.0.0.1:6379'),
   tmdbKey: process.env.TMDB_API_KEY ?? '',
   origin: (process.env.NM_ORIGIN ?? 'https://net11.cc').replace(/\/$/, ''),
-  userAgent: req('NM_USER_AGENT'),
+  userAgent: process.env.NM_USER_AGENT
+    ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   heartbeatMs: Number(process.env.HEARTBEAT_MS ?? 60_000),
 };
 

@@ -293,12 +293,15 @@ function App() {
         <VideoSkin style={{ display: 'block', width: '100%', aspectRatio: '16/9', background: '#000' }}>
           <HlsJsVideo
             ref={videoRef}
-            source={{
+            // null (not {src:''}) when idle: an empty-src source object makes
+            // the adapter attempt a load, fail, and pop the error dialog on
+            // page open / teardown.
+            source={src ? {
               src,
               type: 'application/vnd.apple.mpegurl',
               preferPlayback: 'mse',
               engine: { hlsJs: hlsCfg },
-            }}
+            } : null}
             playsInline
             crossOrigin="anonymous"
             onLoadedMetadata={(e: any) => {

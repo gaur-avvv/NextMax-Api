@@ -160,8 +160,9 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
   flex: 0 0 clamp(120px, 11vw, 168px); scroll-snap-align: start;
   cursor: pointer; text-decoration: none; color: inherit;
 }
-.card .ph { position: relative; aspect-ratio: 2/3; border-radius: 10px; overflow: hidden; background: var(--surface); }
-.card img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s ease; }
+.card .ph { position: relative; aspect-ratio: 2/3; border-radius: 10px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); }
+.card .ph.noimg { background: linear-gradient(160deg, #1c1a22, #0d0c10); }
+.card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 18%; transition: transform .35s ease; }
 .card:hover img { transform: scale(1.05); }
 .card .ph::after {
   content: ''; position: absolute; inset: 0;
@@ -184,6 +185,17 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
   background: rgba(13,12,16,.8); color: var(--accent);
 }
 .row-empty { color: var(--muted); font-size: var(--step-small); padding: 20px clamp(20px,4vw,56px); }
+
+/* related strip under the player */
+.related-row { margin-top: 18px; }
+.related-head { font-size: var(--step-small); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 0 clamp(20px,4vw,56px) 8px; }
+.related-scroll { display: flex; gap: 12px; overflow-x: auto; padding: 4px clamp(20px,4vw,56px) 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.related-scroll .card .ct .t { font-size: 11px; }
+
+/* continue watching progress bar */
+.cw-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.18); z-index: 2; }
+.cw-bar i { display: block; height: 100%; background: var(--accent); }
+.cw-ep { position: absolute; right: 8px; bottom: 8px; z-index: 2; font-size: 10px; padding: 2px 7px; border-radius: 5px; background: rgba(13,12,16,.85); color: var(--ink); }
 
 /* ---------- divider: sprocket band ---------- */
 .band {
@@ -305,6 +317,9 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   <ul>
     <li><a href="#rows">Films &amp; series</a></li>
     <li><a href="#netflixRow">Netflix</a></li>
+    <li><a href="#primeRow">Prime</a></li>
+    <li><a href="#hotstarRow">Hotstar</a></li>
+    <li><a href="#lionsgateRow">Lionsgate</a></li>
     <li><a href="#search">Search</a></li>
     <li><a href="#api">API</a></li>
     <li><a href="#faq">FAQ</a></li>
@@ -336,6 +351,10 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
     </div>
     <div id="status">Pick a title below. The player is live.</div>
     <div id="eps"></div>
+    <div id="relatedRow" class="related-row" hidden>
+      <div class="related-head">More like this</div>
+      <div class="related-scroll" id="relatedScroll"></div>
+    </div>
   </div>
 </header>
 
@@ -344,6 +363,10 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 </section>
 
 <section class="rows" id="rows">
+  <div class="row" id="continueRow" hidden>
+    <div class="row-head"><h2>Continue watching</h2></div>
+    <div class="scroller" id="rowContinue"></div>
+  </div>
   <div class="row">
     <div class="row-head"><h2>Trending this week</h2></div>
     <div class="scroller" id="rowTrending"></div>
@@ -355,10 +378,44 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
     </div>
     <div class="scroller" id="rowNetflix"></div>
   </div>
+  <div class="row" id="primeRow">
+    <div class="row-head">
+      <h2>Prime Video</h2>
+      <button class="btn btn-ghost" id="primeKind" style="padding:8px 16px">Series instead</button>
+    </div>
+    <div class="scroller" id="rowPrime"></div>
+  </div>
+  <div class="row" id="hotstarRow">
+    <div class="row-head">
+      <h2>Hotstar</h2>
+      <button class="btn btn-ghost" id="hotstarKind" style="padding:8px 16px">Series instead</button>
+    </div>
+    <div class="scroller" id="rowHotstar"></div>
+  </div>
+  <div class="row" id="lionsgateRow">
+    <div class="row-head">
+      <h2>Lionsgate</h2>
+      <button class="btn btn-ghost" id="lionsgateKind" style="padding:8px 16px">Series instead</button>
+    </div>
+    <div class="scroller" id="rowLionsgate"></div>
+  </div>
   <div class="row">
     <div class="row-head"><h2>Netflix series</h2></div>
     <div class="scroller" id="rowNetflixTv"></div>
   </div>
+  <div class="row" id="nmProfileRow" style="margin-top:56px">
+    <div class="row-head">
+      <span style="color:var(--muted);font-size:var(--step-small)">Playback profile</span>
+      <div id="nmProfileBtns" style="display:flex;gap:8px"></div>
+    </div>
+  </div>
+  <div class="row" id="nmOttRow">
+    <div class="row-head">
+      <h2>NetMirror catalogue</h2>
+      <div id="nmOttBtns" style="margin-left:auto;display:flex;gap:8px"></div>
+    </div>
+  </div>
+  <div id="nmSections"></div>
 </section>
 
 <section class="band" aria-hidden="true">
@@ -383,6 +440,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
       <tr><td class="m get">GET</td><td><code>/v1/search?q=inception</code></td><td class="d">TMDB multi-search: movies and series with posters</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/trending?type=all|movie|tv</code></td><td class="d">This week's trending titles</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/netflix?type=movie|tv&amp;page=1</code></td><td class="d">Netflix catalog: ~4,900 films, ~3,000 series</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/catalog/:provider?type=movie|tv&amp;page=1</code></td><td class="d">Provider rails: <code>prime</code>, <code>hotstar</code>, <code>lionsgate</code>, <code>netflix</code> — US + IN merged</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/browse?meta=1&amp;limit=90</code></td><td class="d">The site's own homepage catalogue, title-enriched</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/play?title=…&amp;year=…&amp;type=movie|tv&amp;season=&amp;episode=</code></td><td class="d">Resolve any title to a streamable HLS URL, no TMDB id needed</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/movies/:tmdbId</code></td><td class="d">Movie play URL by TMDB id</td></tr>
@@ -418,7 +476,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 <footer>
   <div class="mark-blocks" id="markBlocks" aria-hidden="true"></div>
   <div class="footer-grid">
-    <div><h4>Watch</h4><a href="#rows">Trending</a><a href="#netflixRow">Netflix films</a><a href="#rows">Netflix series</a><a href="#search">Search</a></div>
+    <div><h4>Watch</h4><a href="#rows">Trending</a><a href="#netflixRow">Netflix</a><a href="#primeRow">Prime Video</a><a href="#hotstarRow">Hotstar</a><a href="#lionsgateRow">Lionsgate</a><a href="#search">Search</a></div>
     <div><h4>Developers</h4><a href="#api">API reference</a><a href="#api">/v1/search</a><a href="#api">/v1/play</a><a href="#api">/ingest</a></div>
     <div><h4>Player</h4><a href="#top">Quality select</a><a href="#top">Audio languages</a><a href="#top">Subtitles</a><a href="#top">Speed control</a></div>
     <div><h4>Project</h4><a href="#faq">How it works</a><a href="#faq">FAQ</a><a href="#top">Back to top</a></div>
@@ -475,9 +533,25 @@ function bindPlayer() {
   player = window.__nmVideo;
   player.addEventListener('timeupdate', onTimeUpdate);
   player.addEventListener('error', onPlayerError);
+  player.addEventListener('playing', () => {
+    if (statusEl.textContent.startsWith('Loading stream')) status('Playing', 'ok');
+    // Dismiss any stale error dialog — playback recovered, so it's obsolete.
+    document.querySelector('.media-dialog-close')?.click();
+  });
+  player.addEventListener('ended', onEnded);
   return true;
 }
 const _bindPoll = setInterval(() => { if (bindPlayer()) clearInterval(_bindPoll); }, 150);
+
+// Broken/missing posters: drop the img so the uniform 2:3 frame shows a clean
+// placeholder instead of a broken-image icon at a random size.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img?.tagName === 'IMG' && img.closest?.('.card .ph')) {
+    img.remove();
+    img.closest('.ph')?.classList.add('noimg');
+  }
+}, true);
 
 // ---- OpenSubtitles overlay ----
 window._ctx = null;
@@ -501,6 +575,7 @@ function parseVtt(vtt) {
 }
 function onTimeUpdate() {
   if (!player) return;
+  saveProgress();
   if (!window._osCues.length) { subOverlay.style.display = 'none'; return; }
   const t = player.currentTime;
   const cue = window._osCues.find((c) => t >= c.start && t < c.end);
@@ -531,14 +606,19 @@ function onPlayerError(e) {
 }
 
 function teardown() {
-  window.dispatchEvent(new CustomEvent('nm:set-source', { detail: '' }));
+  // Don't clear the player source: an empty src makes hls.js detach and the
+  // skin pops a "Something went wrong" dialog that never auto-dismisses.
+  // Pause instead — the next play() replaces the source anyway.
+  try { player?.pause?.(); } catch {}
   window._osCues = [];
   window._ctx = null;
   subOverlay.style.display = 'none';
   $('nowDot').hidden = true;
   $('nowTitle').textContent = 'Nothing playing yet';
   $('nowMeta').textContent = '';
-  $('eps').innerHTML = '';
+  // #eps is intentionally NOT cleared here — the episode picker stays visible
+  // under the player so viewers can switch episodes mid-playback. Flows that
+  // start a title without episodes clear it themselves.
 }
 
 function setNow(r, extra = '') {
@@ -547,18 +627,52 @@ function setNow(r, extra = '') {
   $('nowMeta').textContent = `${r.type === 'tv' ? 'Series' : 'Film'}${r.year ? ` · ${r.year}` : ''}${extra}`;
 }
 
+let _playIv = null, _playActs = [];
+function stopPlayKick() {
+  clearInterval(_playIv); _playIv = null;
+  for (const [ev, fn] of _playActs) document.removeEventListener(ev, fn);
+  _playActs = [];
+}
+let _pendingSeek = 0;
 function play(url) {
   status('Loading stream…');
+  document.querySelector('.media-dialog-close')?.click();
+  const seekTo = _pendingSeek;
+  _pendingSeek = 0;
   window.dispatchEvent(new CustomEvent('nm:set-source', { detail: url }));
-  setTimeout(() => player?.play?.().catch(() => {}), 300);
+  if (seekTo > 0 && player) {
+    const apply = () => { try { player.currentTime = Math.min(seekTo, (player.duration || seekTo) - 5); } catch {} };
+    player.addEventListener('loadedmetadata', apply, { once: true });
+    setTimeout(apply, 2000);
+  }
+  // play() fired right after set-source lands before hls.js attaches the src
+  // and is swallowed; autoplay can also be blocked if the click's transient
+  // activation expired during the async resolve. Keep nudging until playback
+  // starts, and let the viewer's next click/tap/keypress start it too.
+  stopPlayKick();
+  const kick = () => player?.play?.().catch(() => {});
+  let tries = 0;
+  _playIv = setInterval(() => {
+    if (!player) return;
+    if (!player.paused || ++tries > 120) { stopPlayKick(); return; }
+    kick();
+  }, 500);
+  for (const ev of ['pointerdown', 'keydown']) {
+    const fn = () => kick();
+    document.addEventListener(ev, fn);
+    _playActs.push([ev, fn]);
+  }
+  player?.addEventListener('playing', stopPlayKick, { once: true });
 }
 
 async function resolveAndPlay(moviePath, tvPath, r, season, episode) {
   teardown();
+  if (r.type !== 'tv') $('eps').innerHTML = '';
   setNow(r, season ? ` · S${season}E${episode}` : '');
   window._ctx = r.type === 'tv'
     ? { tmdbId: r.tmdbId, type: 'tv', season: Number(season), episode: Number(episode) }
     : { tmdbId: r.tmdbId, type: 'movie' };
+  window._playCtx = { kind: 'tmdb', r, season: season ? Number(season) : null, episode: episode ? Number(episode) : null };
   status(`Resolving ${r.title}${season ? ` S${season}E${episode}` : ''}…`);
   try {
     const path = r.type === 'tv'
@@ -566,6 +680,16 @@ async function resolveAndPlay(moviePath, tvPath, r, season, episode) {
       : `/v1/movies/${r.tmdbId}`;
     const d = await j(path);
     play(d.sources[0].url);
+    // "More like this" for TMDB plays too: movies expose the catalogue id in
+    // diagnostics; series resolve it via the seasons endpoint.
+    if (r.type === 'tv') {
+      j(`/v1/tv/${r.tmdbId}/seasons`)
+        .then((s2) => { if (s2?.internalId) loadRelated({ id: s2.internalId }); })
+        .catch(() => {});
+    } else {
+      const epId = d.diagnostics?.find((x) => x.key === 'episode_id')?.value;
+      if (epId) loadRelated({ id: epId });
+    }
   } catch (e) { status(`Resolve failed: ${e.message}`, 'err'); }
 }
 
@@ -616,6 +740,7 @@ function cardEl(r) {
   const a = document.createElement('a');
   a.className = 'card';
   a.href = '#top';
+  a.dataset.k = `${r.tmdbId ?? r.id}:${r.type}`;
   const img = poster(r.poster);
   a.innerHTML = `<div class="ph">
       ${img ? `<img src="${img}" loading="lazy" alt="${escapeHtml(r.title)}">` : ''}
@@ -637,41 +762,398 @@ function fillRow(el, items) {
 async function loadTrending() {
   const el = $('rowTrending');
   el.innerHTML = '<div class="row-empty">Loading…</div>';
+  let page = 1;
   try {
-    const { results } = await j('/v1/trending?type=all');
+    const { results } = await j('/v1/trending?type=all&page=1');
     el.innerHTML = '';
-    for (const r of results.slice(0, 20)) el.appendChild(cardEl(r));
+    for (const r of results) el.appendChild(cardEl(r));
     revealCards(el);
-    if (!results.length) el.innerHTML = '<div class="row-empty">Trending unavailable right now.</div>';
+    if (!results.length) { el.innerHTML = '<div class="row-empty">Trending unavailable right now.</div>'; return; }
+    attachInfinite(el, async () => {
+      if (page >= 30) return false;
+      page++;
+      const { results: more } = await j(`/v1/trending?type=all&page=${page}`);
+      const have = new Set([...el.querySelectorAll('.card')].map((c) => c.dataset.k));
+      let added = 0;
+      for (const r of more) {
+        const k = `${r.tmdbId}:${r.type}`;
+        if (have.has(k)) continue;
+        have.add(k);
+        el.appendChild(cardEl(r));
+        added++;
+      }
+      revealCards(el);
+      return added > 0;
+    });
   } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
 }
-let netflixKind = 'movie';
-async function loadNetflixRow() {
-  const el = $('rowNetflix');
+// Infinite horizontal loading: call `more()` when the scroller nears its end;
+// it should append cards and resolve false when the catalogue is exhausted.
+// Also re-checks after each append so rows too short to overflow keep filling.
+function attachInfinite(el, more) {
+  let busy = false, finished = false;
+  const check = () => {
+    if (busy || finished) return;
+    if (el.scrollLeft + el.clientWidth < el.scrollWidth - 320) return;
+    busy = true;
+    Promise.resolve(more())
+      .then((hasMore) => { finished = !hasMore; if (!finished) check(); })
+      .catch(() => { finished = true; })
+      .finally(() => { busy = false; });
+  };
+  el.addEventListener('scroll', check, { passive: true });
+  requestAnimationFrame(check);
+}
+
+// ---- provider rails: each toggles films / series via /v1/catalog/:provider ----
+const rails = [
+  { key: 'netflix',   row: 'rowNetflix',   btn: 'netflixKind',   kind: 'movie' },
+  { key: 'prime',     row: 'rowPrime',     btn: 'primeKind',     kind: 'movie' },
+  { key: 'hotstar',   row: 'rowHotstar',   btn: 'hotstarKind',   kind: 'movie' },
+  { key: 'lionsgate', row: 'rowLionsgate', btn: 'lionsgateKind', kind: 'movie' },
+  { key: 'netflix',   row: 'rowNetflixTv', btn: null,            kind: 'tv' },
+];
+async function appendRailPage(r) {
+  const el = $(r.row);
+  const { results } = await j(`/v1/catalog/${r.key}?type=${r.kind}&page=${r.page}`);
+  const have = new Set([...el.querySelectorAll('.card')].map((c) => c.dataset.k));
+  let added = 0;
+  for (const item of results) {
+    const k = `${item.tmdbId}:${item.type}`;
+    if (have.has(k)) continue;
+    have.add(k);
+    el.appendChild(cardEl(item));
+    added++;
+  }
+  revealCards(el);
+  return added;
+}
+async function loadRail(r) {
+  const el = $(r.row);
+  r.page = 1;
   el.innerHTML = '<div class="row-empty">Loading…</div>';
   try {
-    const { results, total } = await j(`/v1/netflix?type=${netflixKind}&page=1`);
-    el.innerHTML = '';
-    for (const r of results.slice(0, 20)) el.appendChild(cardEl(r));
-    revealCards(el);
-    $('netflixKind').textContent = netflixKind === 'movie' ? 'Series instead' : 'Films instead';
-    window._nfTotal = total;
+    await appendRailPage(r);
+    el.querySelector('.row-empty')?.remove();
+    if (r.btn) $(r.btn).textContent = r.kind === 'movie' ? 'Series instead' : 'Films instead';
+    attachInfinite(el, async () => {
+      if (r.page >= 500) return false;
+      r.page++;
+      return (await appendRailPage(r)) > 0;
+    });
   } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
 }
-$('netflixKind').onclick = () => {
-  netflixKind = netflixKind === 'movie' ? 'tv' : 'movie';
-  loadNetflixRow();
-};
-async function loadNetflixTv() {
-  const el = $('rowNetflixTv');
-  el.innerHTML = '<div class="row-empty">Loading…</div>';
+for (const r of rails) {
+  if (r.btn) $(r.btn).onclick = () => { r.kind = r.kind === 'movie' ? 'tv' : 'movie'; loadRail(r); };
+  loadRail(r);
+}
+
+// ---- playback profile: TMDB resolve flow vs direct NetMirror catalogue ----
+const NM_PROFILES = [['tmdb', 'TMDB'], ['netmirror', 'NetMirror']];
+let nmProfile = (() => { try { return localStorage.getItem('nm.pref.source') === 'netmirror' ? 'netmirror' : 'tmdb'; } catch { return 'tmdb'; } })();
+const nmProfileBtns = $('nmProfileBtns');
+function paintNmProfile() {
+  [...nmProfileBtns.children].forEach((b) => {
+    const on = b.dataset.profile === nmProfile;
+    b.style.borderColor = on ? 'var(--accent)' : 'var(--line)';
+    b.style.color = on ? 'var(--accent)' : 'var(--ink)';
+  });
+}
+for (const [key, label] of NM_PROFILES) {
+  const b = document.createElement('button');
+  b.className = 'btn btn-ghost';
+  b.style.cssText = 'padding:8px 16px;font-size:var(--step-small)';
+  b.dataset.profile = key;
+  b.textContent = label;
+  b.title = key === 'tmdb' ? 'Resolve via TMDB (canonical metadata, OS subs)' : 'Play straight from the NetMirror catalogue';
+  b.onclick = () => {
+    nmProfile = key;
+    try { localStorage.setItem('nm.pref.source', key); } catch {}
+    paintNmProfile();
+  };
+  nmProfileBtns.appendChild(b);
+}
+paintNmProfile();
+
+// ---- source-site sections: /pv/homepage.php rows, switchable per OTT ----
+const NM_OTTS = [['pv', 'Prime Video'], ['nf', 'Netflix'], ['lg', 'Lionsgate'], ['dp', 'Disney+']];
+let nmOtt = 'pv';
+const nmOttBtns = $('nmOttBtns');
+function paintNmOtt() {
+  [...nmOttBtns.children].forEach((b, i) => {
+    const on = NM_OTTS[i][0] === nmOtt;
+    b.style.borderColor = on ? 'var(--accent)' : 'var(--line)';
+    b.style.color = on ? 'var(--accent)' : 'var(--ink)';
+  });
+}
+for (const [key, label] of NM_OTTS) {
+  const b = document.createElement('button');
+  b.className = 'btn btn-ghost';
+  b.style.cssText = 'padding:8px 16px;font-size:var(--step-small)';
+  b.textContent = label;
+  b.onclick = () => { nmOtt = key; paintNmOtt(); loadNmSections(); };
+  nmOttBtns.appendChild(b);
+}
+paintNmOtt();
+
+function nmCardEl(it) {
+  const a = document.createElement('a');
+  a.className = 'card';
+  a.href = '#top';
+  a.dataset.k = `nm:${it.id}`;
+  const img = it.poster ? it.poster.replace('/w185/', '/w342/') : null;
+  a.innerHTML = `<div class="ph">
+      ${img ? `<img src="${img}" loading="lazy" alt="${escapeHtml(it.title)}">` : ''}
+      <span class="kind">${it.type === 'tv' ? 'SERIES' : 'FILM'}</span>
+      <span class="playbadge"></span>
+    </div>
+    <div class="ct"><div class="t">${escapeHtml(it.title || 'Untitled')}</div>
+    <div class="m">${it.year ?? ''}</div></div>`;
+  a.onclick = (e) => { e.preventDefault(); nmOpenItem(it); };
+  return a;
+}
+
+async function nmOpenItem(it) {
+  loadRelated(it);
+  // TMDB profile rides the canonical resolve flow (metadata + OS subs) when a
+  // match exists; NetMirror profile — and unmatched items — play straight
+  // from the catalogue id.
+  if (nmProfile === 'tmdb' && it.tmdbId) return openTitle(it);
+  if (it.type === 'tv') return nmPickSeries(it);
+  teardown();
+  $('eps').innerHTML = '';
+  setNow(it);
+  window._playCtx = { kind: 'nm', it, season: null, episode: null };
+  status(`Resolving ${it.title}…`);
   try {
-    const { results } = await j('/v1/netflix?type=tv&page=1');
-    el.innerHTML = '';
-    for (const r of results.slice(0, 20)) el.appendChild(cardEl(r));
-    revealCards(el);
-  } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
+    const d = await j(`/v1/item/${it.id}/play`);
+    play(d.sources[0].url);
+  } catch (e) { status(`Resolve failed: ${e.message}`, 'err'); }
 }
+
+// "More like this" — post.php's suggest ids, enriched like section items.
+let _relatedFor = null;
+async function loadRelatedById(id) {
+  const row = $('relatedRow'), sc = $('relatedScroll');
+  if (!id || id === _relatedFor) return;
+  _relatedFor = id;
+  row.hidden = true; // hide stale suggestions while the new title resolves
+  sc.innerHTML = '';
+  try {
+    const { items } = await j(`/v1/section-items?ids=${id}`);
+    if (!items.length || _relatedFor !== id) { if (_relatedFor === id) row.hidden = true; return; }
+    for (const x of items) sc.appendChild(nmCardEl(x));
+    row.hidden = false;
+  } catch { if (_relatedFor === id) row.hidden = true; }
+}
+async function loadRelated(it) {
+  if (!it?.id) return;
+  try {
+    const info = await j(`/v1/item/${it.id}`);
+    const ids = (info.suggest ?? []).filter(Boolean);
+    if (ids.length) await loadRelatedById(ids.join(','));
+    else $('relatedRow').hidden = true;
+  } catch { $('relatedRow').hidden = true; }
+}
+
+async function nmPickSeries(it) {
+  teardown();
+  setNow(it);
+  status(`Loading seasons for ${it.title}…`);
+  try {
+    const info = await j(`/v1/item/${it.id}`);
+    const seasons = info.seasons ?? [];
+    if (!seasons.length) { status('No seasons in catalogue.', 'err'); return; }
+    const eps = $('eps');
+    eps.innerHTML = '';
+    const sel = document.createElement('select');
+    sel.style.cssText = 'background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:var(--step-small)';
+    sel.innerHTML = seasons.map((s) => `<option value="${s.season}">Season ${s.season}${s.episodes ? ` (${s.episodes} eps)` : ''}</option>`).join('');
+    const list = document.createElement('div');
+    list.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:240px;overflow:auto';
+    eps.append(sel, list);
+    const loadEps = async () => {
+      list.innerHTML = '<div style="color:var(--muted);font-size:var(--step-small)">Loading episodes…</div>';
+      try {
+        const { episodes } = await j(`/v1/item/${it.id}/episodes?season=${sel.value}`);
+        list.innerHTML = '';
+        for (const e of episodes) {
+          const b = document.createElement('button');
+          b.innerHTML = `<b>E${e.episode}</b> · ${escapeHtml(e.title)} <span class="em">${e.duration ?? ''}</span>`;
+          b.onclick = () => nmPlayEpisode(it, sel.value, e.episode);
+          list.appendChild(b);
+        }
+      } catch (e2) { list.innerHTML = `<div style="color:#ff7a7a;font-size:var(--step-small)">${escapeHtml(e2.message)}</div>`; }
+    };
+    sel.onchange = loadEps;
+    loadEps();
+    status(`Pick an episode of ${it.title}.`);
+  } catch (e) { status(`Seasons failed: ${e.message}`, 'err'); }
+}
+
+async function nmPlayEpisode(it, season, episode) {
+  teardown();
+  setNow(it, ` · S${season}E${episode}`);
+  window._playCtx = { kind: 'nm', it, season: Number(season), episode: Number(episode) };
+  status(`Resolving ${it.title} S${season}E${episode}…`);
+  try {
+    const d = await j(`/v1/item/${it.id}/play?season=${season}&episode=${episode}`);
+    play(d.sources[0].url);
+  } catch (e) { status(`Resolve failed: ${e.message}`, 'err'); }
+}
+
+// ---- continue watching + autoplay next episode ----
+const CW_KEY = 'nm.cw';
+const cwLoad = () => { try { return JSON.parse(localStorage.getItem(CW_KEY) || '[]'); } catch { return []; } };
+const cwKey = (c) => c.kind === 'nm'
+  ? `nm:${c.it.id}:${c.season ?? ''}:${c.episode ?? ''}`
+  : `tmdb:${c.r.tmdbId}:${c.season ?? ''}:${c.episode ?? ''}`;
+function cwRemove(key) {
+  try { localStorage.setItem(CW_KEY, JSON.stringify(cwLoad().filter((x) => x.key !== key))); } catch {}
+  renderContinue();
+}
+
+function saveProgress() {
+  const v = player, c = window._playCtx;
+  if (!v || !c || !v.duration || v.seeking) return;
+  const now = Date.now();
+  if (now - (window._cwLast || 0) < 5000) return;
+  window._cwLast = now;
+  if (v.currentTime < 30 && v.currentTime / v.duration < 0.03) return;
+  const item = c.kind === 'nm' ? c.it : c.r;
+  if (!item) return;
+  const e = {
+    key: cwKey(c), kind: c.kind,
+    item: {
+      id: item.id ?? null, tmdbId: item.tmdbId ?? null, title: item.title,
+      year: item.year ?? '', type: item.type, poster: item.poster ?? null,
+    },
+    season: c.season, episode: c.episode,
+    pos: Math.floor(v.currentTime), dur: Math.floor(v.duration), ts: now,
+  };
+  const a = cwLoad();
+  const i = a.findIndex((x) => x.key === e.key);
+  if (i >= 0) a[i] = e; else a.unshift(e);
+  try { localStorage.setItem(CW_KEY, JSON.stringify(a.slice(0, 24))); } catch {}
+  renderContinue();
+}
+
+function cwCardEl(e) {
+  const a = document.createElement('a');
+  a.className = 'card';
+  a.href = '#top';
+  const img = e.item.poster ? e.item.poster.replace('/w185/', '/w342/') : null;
+  const pct = e.dur ? Math.min(100, Math.round((e.pos / e.dur) * 100)) : 0;
+  const ep = e.season ? `S${e.season} E${e.episode}` : '';
+  a.innerHTML = `<div class="ph">
+      ${img ? `<img src="${img}" loading="lazy" alt="${escapeHtml(e.item.title)}">` : ''}
+      <span class="kind">${e.item.type === 'tv' ? 'SERIES' : 'FILM'}</span>
+      <div class="cw-bar"><i style="width:${pct}%"></i></div>
+      ${ep ? `<span class="cw-ep">${ep}</span>` : ''}
+    </div>
+    <div class="ct"><div class="t">${escapeHtml(e.item.title)}</div>
+    <div class="m">${pct}% watched</div></div>`;
+  a.onclick = (ev) => { ev.preventDefault(); resumeEntry(e); };
+  return a;
+}
+
+function renderContinue() {
+  const row = $('continueRow'), sc = $('rowContinue');
+  if (!row || !sc) return;
+  const a = cwLoad().sort((x, y) => y.ts - x.ts);
+  sc.innerHTML = '';
+  for (const e of a) sc.appendChild(cwCardEl(e));
+  row.hidden = !a.length;
+}
+renderContinue();
+
+async function resumeEntry(e) {
+  _pendingSeek = e.pos;
+  if (e.kind === 'nm') {
+    const it = { ...e.item };
+    if (e.item.type === 'tv' && e.season) return nmPlayEpisode(it, e.season, e.episode);
+    return nmOpenItem(it);
+  }
+  const r = { tmdbId: e.item.tmdbId, type: e.item.type, title: e.item.title, year: e.item.year, poster: e.item.poster };
+  if (e.item.type === 'tv' && e.season) return resolveAndPlay(null, null, r, e.season, e.episode);
+  return resolveAndPlay(null, null, r);
+}
+
+async function onEnded() {
+  const c = window._playCtx;
+  if (c) cwRemove(cwKey(c));
+  if (!c || c.season == null || c.episode == null) return;
+  status('Up next…');
+  try {
+    if (c.kind === 'nm') {
+      const { episodes } = await j(`/v1/item/${c.it.id}/episodes?season=${c.season}`);
+      const nx = (episodes ?? []).find((x) => x.episode === c.episode + 1);
+      if (nx) return nmPlayEpisode(c.it, c.season, nx.episode);
+      const info = await j(`/v1/item/${c.it.id}`);
+      const ns = (info.seasons ?? []).map((s) => s.season).filter((s) => s > c.season).sort((a, b) => a - b)[0];
+      if (ns != null) {
+        const { episodes: eps2 } = await j(`/v1/item/${c.it.id}/episodes?season=${ns}`);
+        const e3 = (eps2 ?? [])[0];
+        if (e3) return nmPlayEpisode(c.it, ns, e3.episode);
+      }
+    } else {
+      const { episodes } = await j(`/v1/tv/${c.r.tmdbId}/seasons/${c.season}/episodes`);
+      const nx = (episodes ?? []).find((x) => x.episode === c.episode + 1);
+      if (nx) return resolveAndPlay(null, null, c.r, c.season, nx.episode);
+      const { seasons } = await j(`/v1/tv/${c.r.tmdbId}/seasons`);
+      const ns = (seasons ?? []).map((s) => s.season).filter((s) => s > c.season).sort((a, b) => a - b)[0];
+      if (ns != null) {
+        const { episodes: eps2 } = await j(`/v1/tv/${c.r.tmdbId}/seasons/${ns}/episodes`);
+        const e3 = (eps2 ?? [])[0];
+        if (e3) return resolveAndPlay(null, null, c.r, ns, e3.episode);
+      }
+    }
+    status('Nothing more in this title.', 'dim');
+  } catch (e) { status(`Auto-next failed: ${e.message}`, 'err'); }
+}
+
+async function loadNmSections() {
+  const wrap = $('nmSections');
+  wrap.innerHTML = '<div class="row-empty">Loading catalogue…</div>';
+  try {
+    const { sections } = await j(`/v1/sections?ott=${nmOtt}`);
+    wrap.innerHTML = '';
+    if (!sections.length) { wrap.innerHTML = '<div class="row-empty">No sections for this storefront.</div>'; return; }
+    for (const sec of sections) {
+      const row = document.createElement('div');
+      row.className = 'row reveal';
+      row.innerHTML = `<div class="row-head"><h2>${escapeHtml(sec.name)}</h2></div><div class="scroller"><div class="row-empty">…</div></div>`;
+      wrap.appendChild(row);
+      const sc = row.querySelector('.scroller');
+      // Enrich this row's ids only when it scrolls near the viewport —
+      // post.php lookups are rate-limited upstream, so don't fetch all 29 at once.
+      const lazy = new IntersectionObserver(async (entries) => {
+        if (!entries[0].isIntersecting) return;
+        lazy.disconnect();
+        const state = { loaded: 0, done: false };
+        const fillNext = async () => {
+          if (state.done) return false;
+          const slice = sec.ids.slice(state.loaded, state.loaded + 16);
+          if (!slice.length) { state.done = true; return false; }
+          state.loaded += slice.length;
+          const { items } = await j(`/v1/section-items?ids=${slice.join(',')}`);
+          for (const it of items) sc.appendChild(nmCardEl(it));
+          revealCards(sc);
+          if (state.loaded >= sec.ids.length) state.done = true;
+          return !state.done;
+        };
+        try {
+          sc.innerHTML = '';
+          await fillNext();
+          attachInfinite(sc, fillNext);
+        } catch (e) { sc.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
+      }, { rootMargin: '600px' });
+      lazy.observe(sc);
+    }
+    watchReveals(wrap);
+  } catch (e) { wrap.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
+}
+loadNmSections();
 
 // ---- search ----
 $('searchForm').addEventListener('submit', async (e) => {
@@ -720,8 +1202,6 @@ document.querySelectorAll(
 watchReveals();
 
 loadTrending();
-loadNetflixRow();
-loadNetflixTv();
 </script>
 </body>
 </html>
