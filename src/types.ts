@@ -27,6 +27,7 @@ export interface PlayMeta {
   title: string;
   year: string;
   hdsd: string;
+  genre?: string;
   lang?: { l: string; s: string }[];
   season?: { s: string; id: string }[];
   episodes?: { id: string; t: string; s: string; ep: string }[];

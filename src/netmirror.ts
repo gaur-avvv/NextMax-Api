@@ -250,6 +250,78 @@ export async function browseSections(s: Session, ott = 'pv'): Promise<HomeSectio
   return out;
 }
 
+export interface RailItem {
+  id: string; title: string; year: string;
+  type: 'movie' | 'tv'; poster: string; genre?: string;
+}
+export interface Rails { movies: RailItem[]; series: RailItem[]; kids: RailItem[]; anime: RailItem[] }
+
+const isAnimeG = (g: string) => /anime/i.test(g);
+const isKidsG = (g: string) => /kids?|children|family|animation|cartoon/i.test(g);
+
+// Aggregate the storefront sections into four browse rails. Enrichment is
+// postMeta-per-id (cached 30min upstream-side), capped so one cold lambda
+// stays inside the function timeout.
+export async function catalogueRails(s: Session): Promise<Rails> {
+  const key = `nm:rails:${s.origin}`;
+  const hit = await kv.get(key).catch(() => null);
+  if (hit) return JSON.parse(hit) as Rails;
+
+  const sections = await browseSections(s, 'pv');
+  const ids = [...new Set(sections.flatMap((sec) => sec.ids))].slice(0, 160);
+  const items: RailItem[] = [];
+  const CONC = 3;
+  for (let i = 0; i < ids.length; i += CONC) {
+    const batch = await Promise.all(ids.slice(i, i + CONC).map(async (id): Promise<RailItem | null> => {
+      const d = await postMeta(id, s).catch(() => null);
+      if (!d || d.status !== 'y' || !d.title) return null;
+      return {
+        id, title: d.title, year: d.year ?? '',
+        type: (d.type === 't' ? 'tv' : 'movie') as 'movie' | 'tv',
+        poster: `https://imgcdn.kim/pv/341/${id}.jpg`,
+        genre: d.genre ?? '',
+      };
+    }));
+    items.push(...batch.filter((x): x is RailItem => !!x));
+  }
+
+  const rails: Rails = { movies: [], series: [], kids: [], anime: [] };
+  for (const it of items) {
+    const g = it.genre ?? '';
+    if (isAnimeG(g) || (it.type === 'tv' && /animation|cartoon/i.test(g))) rails.anime.push(it);
+    else if (isKidsG(g)) rails.kids.push(it);
+    else if (it.type === 'movie') rails.movies.push(it);
+    else rails.series.push(it);
+  }
+  for (const k of Object.keys(rails) as (keyof Rails)[]) rails[k] = rails[k].slice(0, 80);
+  if (items.length) await kv.set(key, JSON.stringify(rails), 600).catch(() => {});
+  return rails;
+}
+
+// NetMirror-native search: search.php ids -> postMeta cards. No TMDB.
+export async function catalogueSearch(q: string, s: Session): Promise<RailItem[]> {
+  const key = `nm:nmsearch:${q.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 80)}`;
+  const hit = await kv.get(key).catch(() => null);
+  if (hit) return JSON.parse(hit) as RailItem[];
+  const found = await search(q, s);
+  const items = await Promise.all(found.slice(0, 18).map(async (f): Promise<RailItem | null> => {
+    // post.php can come back with title:null for some ids — search.php's `t`
+    // is a reliable fallback so the result isn't dropped.
+    const d = await postMeta(f.id, s).catch(() => null);
+    const title = d?.title ?? f.t;
+    if (!title) return null;
+    return {
+      id: f.id, title, year: d?.year ?? '',
+      type: (d?.type === 't' ? 'tv' : 'movie') as 'movie' | 'tv',
+      poster: `https://imgcdn.kim/pv/341/${f.id}.jpg`,
+      genre: d?.genre ?? '',
+    };
+  }));
+  const out = items.filter((x): x is RailItem => !!x);
+  if (out.length) await kv.set(key, JSON.stringify(out), 600).catch(() => {});
+  return out;
+}
+
 // episodes.php?s=<seasonPostId>&series=<seriesId>&t=<epoch>&page=<n> returns one
 // page of a season's episodes; page while nextPageShow=="1".
 export async function seasonEpisodes(

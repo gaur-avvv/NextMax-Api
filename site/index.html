@@ -311,7 +311,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   #eps { max-height: 180px; }
   #eps button { padding: 12px; min-height: 44px; }
   #eps select { font-size: 1rem !important; min-height: 44px; }
-  .row-head .btn, #nmProfileBtns button, #nmOttBtns button { min-height: 40px; }
+  .row-head .btn, #nmOttBtns button { min-height: 40px; }
   .scroller { scrollbar-width: none; }
   .scroller::-webkit-scrollbar { display: none; }
   .related-scroll { scrollbar-width: none; }
@@ -370,11 +370,10 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 <nav>
   <a class="wordmark" href="#top">NET<b>MIRROR</b></a>
   <ul>
-    <li><a href="#rows">Films &amp; series</a></li>
-    <li><a href="#netflixRow">Netflix</a></li>
-    <li><a href="#primeRow">Prime</a></li>
-    <li><a href="#hotstarRow">Hotstar</a></li>
-    <li><a href="#lionsgateRow">Lionsgate</a></li>
+    <li><a href="#rowMovies">Movies</a></li>
+    <li><a href="#rowSeries">Series</a></li>
+    <li><a href="#rowKids">Kids</a></li>
+    <li><a href="#rowAnime">Anime</a></li>
     <li><a href="#search">Search</a></li>
     <li><a href="#api">API</a></li>
     <li><a href="#faq">FAQ</a></li>
@@ -423,51 +422,25 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
     <div class="row-head"><h2>Continue watching</h2></div>
     <div class="scroller" id="rowContinue"></div>
   </div>
-  <div class="row">
-    <div class="row-head"><h2>Trending this week</h2></div>
-    <div class="scroller" id="rowTrending"></div>
+  <div class="row" id="rowMovies">
+    <div class="row-head"><h2>Movies</h2></div>
+    <div class="scroller" id="scMovies"></div>
   </div>
-  <div class="row" id="netflixRow">
-    <div class="row-head">
-      <h2>Netflix films</h2>
-      <button class="btn btn-ghost" id="netflixKind" style="padding:8px 16px">Series instead</button>
-    </div>
-    <div class="scroller" id="rowNetflix"></div>
+  <div class="row" id="rowSeries">
+    <div class="row-head"><h2>Series</h2></div>
+    <div class="scroller" id="scSeries"></div>
   </div>
-  <div class="row" id="primeRow">
-    <div class="row-head">
-      <h2>Prime Video</h2>
-      <button class="btn btn-ghost" id="primeKind" style="padding:8px 16px">Series instead</button>
-    </div>
-    <div class="scroller" id="rowPrime"></div>
+  <div class="row" id="rowKids">
+    <div class="row-head"><h2>Kids</h2></div>
+    <div class="scroller" id="scKids"></div>
   </div>
-  <div class="row" id="hotstarRow">
-    <div class="row-head">
-      <h2>Hotstar</h2>
-      <button class="btn btn-ghost" id="hotstarKind" style="padding:8px 16px">Series instead</button>
-    </div>
-    <div class="scroller" id="rowHotstar"></div>
-  </div>
-  <div class="row" id="lionsgateRow">
-    <div class="row-head">
-      <h2>Lionsgate</h2>
-      <button class="btn btn-ghost" id="lionsgateKind" style="padding:8px 16px">Series instead</button>
-    </div>
-    <div class="scroller" id="rowLionsgate"></div>
-  </div>
-  <div class="row">
-    <div class="row-head"><h2>Netflix series</h2></div>
-    <div class="scroller" id="rowNetflixTv"></div>
-  </div>
-  <div class="row" id="nmProfileRow" style="margin-top:56px">
-    <div class="row-head">
-      <span style="color:var(--muted);font-size:var(--step-small)">Playback profile</span>
-      <div id="nmProfileBtns" style="display:flex;gap:8px"></div>
-    </div>
+  <div class="row" id="rowAnime">
+    <div class="row-head"><h2>Anime</h2></div>
+    <div class="scroller" id="scAnime"></div>
   </div>
   <div class="row" id="nmOttRow">
     <div class="row-head">
-      <h2>NetMirror catalogue</h2>
+      <h2>Browse the catalogue</h2>
       <div id="nmOttBtns" style="margin-left:auto;display:flex;gap:8px"></div>
     </div>
   </div>
@@ -489,22 +462,21 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 
 <section class="api-sec" id="api">
   <h2>One API. Every title.</h2>
-  <p class="lead">The same catalogue that powers this page is available over plain HTTP. Resolve a title to a playable HLS stream, browse seasons and episodes, or pull the Netflix and trending rails — all JSON, all CORS-open.</p>
+  <p class="lead">The same catalogue that powers this page is available over plain HTTP. Resolve a title to a playable HLS stream, browse seasons and episodes, or pull the Movies, Series, Kids and Anime rails — all JSON, all CORS-open.</p>
   <div class="table-scroll">
   <table class="api-table">
     <thead><tr><th>Method</th><th>Endpoint</th><th>Returns</th></tr></thead>
     <tbody>
-      <tr><td class="m get">GET</td><td><code>/v1/search?q=inception</code></td><td class="d">TMDB multi-search: movies and series with posters</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/trending?type=all|movie|tv</code></td><td class="d">This week's trending titles</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/netflix?type=movie|tv&amp;page=1</code></td><td class="d">Netflix catalog: ~4,900 films, ~3,000 series</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/catalog/:provider?type=movie|tv&amp;page=1</code></td><td class="d">Provider rails: <code>prime</code>, <code>hotstar</code>, <code>lionsgate</code>, <code>netflix</code> — US + IN merged</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/browse?meta=1&amp;limit=90</code></td><td class="d">The site's own homepage catalogue, title-enriched</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/play?title=…&amp;year=…&amp;type=movie|tv&amp;season=&amp;episode=</code></td><td class="d">Resolve any title to a streamable HLS URL, no TMDB id needed</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/movies/:tmdbId</code></td><td class="d">Movie play URL by TMDB id</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/tv/:tmdbId/seasons · /seasons/:s/episodes · /play?season=&amp;episode=</code></td><td class="d">Series browse and episode playback</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/item/:id · /item/:id/episodes · /item/:id/play</code></td><td class="d">Play by catalogue id, straight from the source site</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/subs/:tmdbId?type=&amp;season=&amp;episode=&amp;lang=en</code></td><td class="d">OpenSubtitles autofetch, returned as WebVTT</td></tr>
-      <tr><td class="m post">POST</td><td><code>/ingest</code></td><td class="d">Push a captured session (cookies + tokens) from the browser extension</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/rails</code></td><td class="d">NetMirror catalogue bucketed into movies, series, kids and anime</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/nm-search?q=panchayat</code></td><td class="d">Search the NetMirror catalogue directly — no TMDB</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/sections?ott=pv|nf|lg|dp</code></td><td class="d">The storefront's own category rows (Prime, Netflix, Lionsgate, Disney+)</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/section-items?ids=…</code></td><td class="d">Enrich catalogue ids into playable cards (max 24)</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/browse?meta=1&amp;limit=90</code></td><td class="d">The site's homepage catalogue, title-enriched</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/item/:id</code></td><td class="d">Catalogue item metadata: type, title, seasons, suggestions</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/item/:id/episodes?season=</code></td><td class="d">Episode list for a catalogue series season</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/item/:id/play?season=&amp;episode=</code></td><td class="d">Play URL straight from the catalogue — movies and episodes</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/stream/:token/:episodeId.m3u8</code></td><td class="d">Rewritten HLS master manifest (1080p/720p/480p merged)</td></tr>
+      <tr><td class="m post">POST</td><td><code>/v1/session/ingest</code></td><td class="d">Push a captured session (cookies + tokens) from the browser extension</td></tr>
     </tbody>
   </table>
   </div>
@@ -513,7 +485,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 <section class="how-sec">
   <h2>From title to picture in four hops.</h2>
   <ol class="steps">
-    <li class="step reveal"><div><h3>Search</h3><p>TMDB metadata gives every title a canonical name, year and poster. Query <code>/v1/search</code> or let the catalogue rails do it for you.</p></div></li>
+    <li class="step reveal"><div><h3>Browse</h3><p>The catalogue is grouped into Movies, Series, Kids and Anime rails, plus the storefront's own category rows. Search hits the source catalogue directly — no third-party metadata.</p></div></li>
     <li class="step reveal"><div><h3>Resolve</h3><p>The adapter matches the title against the source catalogue, finds the episode or movie id, and caches the mapping so repeat lookups are instant.</p></div></li>
     <li class="step reveal"><div><h3>Handshake</h3><p>A live session, captured by the browser extension, mints a short-lived stream token and locates the manifest on the delivery network.</p></div></li>
     <li class="step reveal"><div><h3>Play</h3><p>The manifest is rewritten through the proxy: segments, alternate audio and subtitles all flow from one HLS URL that any player can read.</p></div></li>
@@ -524,7 +496,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   <h2>Questions, answered.</h2>
   <div class="faq">
     <details open><summary>Is it actually free?</summary><p>Yes. The streams are proxied from the source catalogue and played in your browser. No account, no signup, no payment.</p></details>
-    <details><summary>Where do the subtitles come from?</summary><p>Two places: caption tracks embedded in the stream's own playlist, and OpenSubtitles autofetch by TMDB id when a title ships without them. Both render as selectable subtitle tracks.</p></details>
+    <details><summary>Where do the subtitles come from?</summary><p>Caption tracks embedded in the stream's own playlist — multiple languages on most titles. Select them from the subtitle menu in the player.</p></details>
     <details><summary>What about quality and languages?</summary><p>Whatever the source provides. The quality menu lists every rendition in the manifest, typically 480p through 1080p — and the audio menu lists every language track, from English and Hindi to a dozen more on some titles.</p></details>
     <details><summary>Do I need the browser extension?</summary><p>Only to feed the adapter a fresh session. Keep a source-site tab open and the extension captures cookies and tokens automatically; without it, playback stops when the session expires.</p></details>
     <details><summary>Can I build on the API?</summary><p>Go ahead. Every endpoint is open CORS and returns JSON. Stream URLs are proxied HLS, so hls.js, mux-player, AVPlayer or VLC can all consume them directly.</p></details>
@@ -534,13 +506,13 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 <footer>
   <div class="mark-blocks" id="markBlocks" aria-hidden="true"></div>
   <div class="footer-grid">
-    <div><h4>Watch</h4><a href="#rows">Trending</a><a href="#netflixRow">Netflix</a><a href="#primeRow">Prime Video</a><a href="#hotstarRow">Hotstar</a><a href="#lionsgateRow">Lionsgate</a><a href="#search">Search</a></div>
-    <div><h4>Developers</h4><a href="#api">API reference</a><a href="#api">/v1/search</a><a href="#api">/v1/play</a><a href="#api">/ingest</a></div>
+    <div><h4>Watch</h4><a href="#rowMovies">Movies</a><a href="#rowSeries">Series</a><a href="#rowKids">Kids</a><a href="#rowAnime">Anime</a><a href="#search">Search</a></div>
+    <div><h4>Developers</h4><a href="#api">API reference</a><a href="#api">/v1/rails</a><a href="#api">/v1/item/:id/play</a><a href="#api">/v1/session/ingest</a></div>
     <div><h4>Player</h4><a href="#top">Quality select</a><a href="#top">Audio languages</a><a href="#top">Subtitles</a><a href="#top">Speed control</a></div>
     <div><h4>Project</h4><a href="#faq">How it works</a><a href="#faq">FAQ</a><a href="#top">Back to top</a></div>
   </div>
   <div class="copy">
-    <span>© 2026 NetMirror adapter. Streams via NetMirror, metadata via TMDB.</span>
+    <span>© 2026 NetMirror adapter. Everything you see comes straight from the NetMirror catalogue.</span>
     <span>For personal use. Take down requests honoured.</span>
   </div>
 </footer>
@@ -731,128 +703,8 @@ function play(url) {
   player?.addEventListener('playing', stopPlayKick, { once: true });
 }
 
-async function resolveAndPlay(moviePath, tvPath, r, season, episode) {
-  teardown();
-  if (r.type !== 'tv') $('eps').innerHTML = '';
-  setNow(r, season ? ` · S${season}E${episode}` : '');
-  window._ctx = r.type === 'tv'
-    ? { tmdbId: r.tmdbId, type: 'tv', season: Number(season), episode: Number(episode) }
-    : { tmdbId: r.tmdbId, type: 'movie' };
-  window._playCtx = { kind: 'tmdb', r, season: season ? Number(season) : null, episode: episode ? Number(episode) : null };
-  status(`Resolving ${r.title}${season ? ` S${season}E${episode}` : ''}…`);
-  try {
-    const path = r.type === 'tv'
-      ? `/v1/tv/${r.tmdbId}/seasons/${season}/episodes/${episode}`
-      : `/v1/movies/${r.tmdbId}`;
-    const d = await j(path);
-    play(d.sources[0].url);
-    // "More like this" for TMDB plays too: movies expose the catalogue id in
-    // diagnostics; series resolve it via the seasons endpoint.
-    if (r.type === 'tv') {
-      j(`/v1/tv/${r.tmdbId}/seasons`)
-        .then((s2) => { if (s2?.internalId) loadRelated({ id: s2.internalId }); })
-        .catch(() => {});
-    } else {
-      const epId = d.diagnostics?.find((x) => x.key === 'episode_id')?.value;
-      if (epId) loadRelated({ id: epId });
-    }
-  } catch (e) { status(`Resolve failed: ${e.message}`, 'err'); }
-}
-
-async function playMovie(r) { await resolveAndPlay(null, null, r); }
-
-async function pickSeries(r) {
-  teardown();
-  setNow(r);
-  status(`Loading seasons for ${r.title}…`);
-  try {
-    const { seasons } = await j(`/v1/tv/${r.tmdbId}/seasons`);
-    if (!seasons.length) { status('No seasons in catalogue.', 'err'); return; }
-    const eps = $('eps');
-    eps.innerHTML = '';
-    const sel = document.createElement('select');
-    sel.style.cssText = 'background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:var(--step-small)';
-    sel.innerHTML = seasons.map((s) => `<option value="${s.season}">Season ${s.season}${s.episodes ? ` (${s.episodes} eps)` : ''}</option>`).join('');
-    const list = document.createElement('div');
-    list.id = 'epList';
-    list.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:240px;overflow:auto';
-    eps.append(sel, list);
-    const loadEps = async () => {
-      list.innerHTML = '<div style="color:var(--muted);font-size:var(--step-small)">Loading episodes…</div>';
-      try {
-        const { episodes } = await j(`/v1/tv/${r.tmdbId}/seasons/${sel.value}/episodes`);
-        list.innerHTML = '';
-        for (const e of episodes) {
-          const b = document.createElement('button');
-          b.innerHTML = `<b>E${e.episode}</b> · ${escapeHtml(e.title)} <span class="em">${e.duration ?? ''}</span>`;
-          b.onclick = () => resolveAndPlay(null, null, r, sel.value, e.episode);
-          list.appendChild(b);
-        }
-      } catch (e2) { list.innerHTML = `<div style="color:#ff7a7a;font-size:var(--step-small)">${escapeHtml(e2.message)}</div>`; }
-    };
-    sel.onchange = loadEps;
-    loadEps();
-    status(`Pick an episode of ${r.title}.`);
-  } catch (e) { status(`Seasons failed: ${e.message}`, 'err'); }
-}
-
-function openTitle(r) {
-  if (r.type === 'tv') pickSeries(r); else playMovie(r);
-  document.querySelector('.hero').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-// ---- poster cards ----
-function cardEl(r) {
-  const a = document.createElement('a');
-  a.className = 'card';
-  a.href = '#top';
-  a.dataset.k = `${r.tmdbId ?? r.id}:${r.type}`;
-  const img = poster(r.poster);
-  a.innerHTML = `<div class="ph">
-      ${img ? `<img src="${img}" loading="lazy" alt="${escapeHtml(r.title)}">` : ''}
-      <span class="kind">${r.type === 'tv' ? 'SERIES' : 'FILM'}</span>
-      <span class="playbadge"></span>
-    </div>
-    <div class="ct"><div class="t">${escapeHtml(r.title)}</div>
-    <div class="m">${r.year ?? ''}</div></div>`;
-  a.onclick = (e) => { e.preventDefault(); openTitle(r); };
-  return a;
-}
-function fillRow(el, items) {
-  el.innerHTML = '';
-  if (!items.length) { el.innerHTML = ''; return; }
-  for (const r of items) el.appendChild(cardEl(r));
-}
 
 // ---- rows ----
-async function loadTrending() {
-  const el = $('rowTrending');
-  el.innerHTML = '<div class="row-empty">Loading…</div>';
-  let page = 1;
-  try {
-    const { results } = await j('/v1/trending?type=all&page=1');
-    el.innerHTML = '';
-    for (const r of results) el.appendChild(cardEl(r));
-    revealCards(el);
-    if (!results.length) { el.innerHTML = '<div class="row-empty">Trending unavailable right now.</div>'; return; }
-    attachInfinite(el, async () => {
-      if (page >= 30) return false;
-      page++;
-      const { results: more } = await j(`/v1/trending?type=all&page=${page}`);
-      const have = new Set([...el.querySelectorAll('.card')].map((c) => c.dataset.k));
-      let added = 0;
-      for (const r of more) {
-        const k = `${r.tmdbId}:${r.type}`;
-        if (have.has(k)) continue;
-        have.add(k);
-        el.appendChild(cardEl(r));
-        added++;
-      }
-      revealCards(el);
-      return added > 0;
-    });
-  } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
-}
 // Infinite horizontal loading: call `more()` when the scroller nears its end;
 // it should append cards and resolve false when the catalogue is exhausted.
 // Also re-checks after each append so rows too short to overflow keep filling.
@@ -871,77 +723,26 @@ function attachInfinite(el, more) {
   requestAnimationFrame(check);
 }
 
-// ---- provider rails: each toggles films / series via /v1/catalog/:provider ----
-const rails = [
-  { key: 'netflix',   row: 'rowNetflix',   btn: 'netflixKind',   kind: 'movie' },
-  { key: 'prime',     row: 'rowPrime',     btn: 'primeKind',     kind: 'movie' },
-  { key: 'hotstar',   row: 'rowHotstar',   btn: 'hotstarKind',   kind: 'movie' },
-  { key: 'lionsgate', row: 'rowLionsgate', btn: 'lionsgateKind', kind: 'movie' },
-  { key: 'netflix',   row: 'rowNetflixTv', btn: null,            kind: 'tv' },
-];
-async function appendRailPage(r) {
-  const el = $(r.row);
-  const { results } = await j(`/v1/catalog/${r.key}?type=${r.kind}&page=${r.page}`);
-  const have = new Set([...el.querySelectorAll('.card')].map((c) => c.dataset.k));
-  let added = 0;
-  for (const item of results) {
-    const k = `${item.tmdbId}:${item.type}`;
-    if (have.has(k)) continue;
-    have.add(k);
-    el.appendChild(cardEl(item));
-    added++;
-  }
-  revealCards(el);
-  return added;
-}
-async function loadRail(r) {
-  const el = $(r.row);
-  r.page = 1;
-  el.innerHTML = '<div class="row-empty">Loading…</div>';
+// ---- genre rails: /v1/rails buckets the whole catalogue into 4 rows ----
+async function loadRails() {
+  const map = { movies: 'scMovies', series: 'scSeries', kids: 'scKids', anime: 'scAnime' };
   try {
-    await appendRailPage(r);
-    el.querySelector('.row-empty')?.remove();
-    if (r.btn) $(r.btn).textContent = r.kind === 'movie' ? 'Series instead' : 'Films instead';
-    attachInfinite(el, async () => {
-      if (r.page >= 500) return false;
-      r.page++;
-      return (await appendRailPage(r)) > 0;
-    });
-  } catch (e) { el.innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`; }
+    const rails = await j('/v1/rails');
+    for (const [key, scId] of Object.entries(map)) {
+      const sc = $(scId), row = $(scId.replace('sc', 'row'));
+      sc.innerHTML = '';
+      const items = rails[key] ?? [];
+      row.hidden = !items.length;
+      for (const it of items) sc.appendChild(nmCardEl(it));
+      revealCards(sc);
+    }
+  } catch (e) {
+    for (const scId of Object.values(map)) $(scId).innerHTML = `<div class="row-empty">${escapeHtml(e.message)}</div>`;
+  }
 }
-for (const r of rails) {
-  if (r.btn) $(r.btn).onclick = () => { r.kind = r.kind === 'movie' ? 'tv' : 'movie'; loadRail(r); };
-  loadRail(r);
-}
+loadRails();
 
-// ---- playback profile: TMDB resolve flow vs direct NetMirror catalogue ----
-const NM_PROFILES = [['tmdb', 'TMDB'], ['netmirror', 'NetMirror']];
-let nmProfile = (() => { try { return localStorage.getItem('nm.pref.source') === 'netmirror' ? 'netmirror' : 'tmdb'; } catch { return 'tmdb'; } })();
-const nmProfileBtns = $('nmProfileBtns');
-function paintNmProfile() {
-  [...nmProfileBtns.children].forEach((b) => {
-    const on = b.dataset.profile === nmProfile;
-    b.style.borderColor = on ? 'var(--accent)' : 'var(--line)';
-    b.style.color = on ? 'var(--accent)' : 'var(--ink)';
-  });
-}
-for (const [key, label] of NM_PROFILES) {
-  const b = document.createElement('button');
-  b.className = 'btn btn-ghost';
-  b.style.cssText = 'padding:8px 16px;font-size:var(--step-small)';
-  b.dataset.profile = key;
-  b.textContent = label;
-  b.title = key === 'tmdb' ? 'Resolve via TMDB (canonical metadata, OS subs)' : 'Play straight from the NetMirror catalogue';
-  b.onclick = () => {
-    nmProfile = key;
-    try { localStorage.setItem('nm.pref.source', key); } catch {}
-    paintNmProfile();
-  };
-  nmProfileBtns.appendChild(b);
-}
-paintNmProfile();
-
-// ---- source-site sections: /pv/homepage.php rows, switchable per OTT ----
+// ---- source-site sections: /pv/homepage.php rows, switchable per storefront ----
 const NM_OTTS = [['pv', 'Prime Video'], ['nf', 'Netflix'], ['lg', 'Lionsgate'], ['dp', 'Disney+']];
 let nmOtt = 'pv';
 const nmOttBtns = $('nmOttBtns');
@@ -981,10 +782,6 @@ function nmCardEl(it) {
 
 async function nmOpenItem(it) {
   loadRelated(it);
-  // TMDB profile rides the canonical resolve flow (metadata + OS subs) when a
-  // match exists; NetMirror profile — and unmatched items — play straight
-  // from the catalogue id.
-  if (nmProfile === 'tmdb' && it.tmdbId) return openTitle(it);
   if (it.type === 'tv') return nmPickSeries(it);
   teardown();
   $('eps').innerHTML = '';
@@ -1074,7 +871,7 @@ const cwLoad = () => { try { return JSON.parse(localStorage.getItem(CW_KEY) || '
 // One card per title: series/anime resume at the last-watched episode
 // (season/episode are stored on the entry) instead of flooding the row
 // with a card per episode.
-const cwKey = (c) => c.kind === 'nm' ? `nm:${c.it.id}` : `tmdb:${c.r.tmdbId}`;
+const cwKey = (c) => `nm:${c.it.id}`;
 function cwRemove(key) {
   try { localStorage.setItem(CW_KEY, JSON.stringify(cwLoad().filter((x) => x.key !== key))); } catch {}
   renderContinue();
@@ -1136,14 +933,10 @@ renderContinue();
 
 async function resumeEntry(e) {
   _pendingSeek = e.pos;
-  if (e.kind === 'nm') {
-    const it = { ...e.item };
-    if (e.item.type === 'tv' && e.season) return nmPlayEpisode(it, e.season, e.episode);
-    return nmOpenItem(it);
-  }
-  const r = { tmdbId: e.item.tmdbId, type: e.item.type, title: e.item.title, year: e.item.year, poster: e.item.poster };
-  if (e.item.type === 'tv' && e.season) return resolveAndPlay(null, null, r, e.season, e.episode);
-  return resolveAndPlay(null, null, r);
+  if (e.kind !== 'nm' || !e.item?.id) return;
+  const it = { ...e.item };
+  if (e.item.type === 'tv' && e.season) return nmPlayEpisode(it, e.season, e.episode);
+  return nmOpenItem(it);
 }
 
 async function onEnded() {
@@ -1162,17 +955,6 @@ async function onEnded() {
         const { episodes: eps2 } = await j(`/v1/item/${c.it.id}/episodes?season=${ns}`);
         const e3 = (eps2 ?? [])[0];
         if (e3) return nmPlayEpisode(c.it, ns, e3.episode);
-      }
-    } else {
-      const { episodes } = await j(`/v1/tv/${c.r.tmdbId}/seasons/${c.season}/episodes`);
-      const nx = (episodes ?? []).find((x) => x.episode === c.episode + 1);
-      if (nx) return resolveAndPlay(null, null, c.r, c.season, nx.episode);
-      const { seasons } = await j(`/v1/tv/${c.r.tmdbId}/seasons`);
-      const ns = (seasons ?? []).map((s) => s.season).filter((s) => s > c.season).sort((a, b) => a - b)[0];
-      if (ns != null) {
-        const { episodes: eps2 } = await j(`/v1/tv/${c.r.tmdbId}/seasons/${ns}/episodes`);
-        const e3 = (eps2 ?? [])[0];
-        if (e3) return resolveAndPlay(null, null, c.r, ns, e3.episode);
       }
     }
     status('Nothing more in this title.', 'dim');
@@ -1230,10 +1012,10 @@ $('searchForm').addEventListener('submit', async (e) => {
   const el = $('searchResults');
   el.innerHTML = '<div class="row-empty">Searching…</div>';
   try {
-    const { results } = await j(`/v1/search?q=${encodeURIComponent(q)}`);
+    const { items } = await j(`/v1/nm-search?q=${encodeURIComponent(q)}`);
     el.innerHTML = '';
-    if (!results.length) { el.innerHTML = '<div class="row-empty">No matches.</div>'; return; }
-    for (const r of results) el.appendChild(cardEl(r));
+    if (!items.length) { el.innerHTML = '<div class="row-empty">No matches.</div>'; return; }
+    for (const it of items) el.appendChild(nmCardEl(it));
     revealCards(el);
   } catch (err) { el.innerHTML = `<div class="row-empty">${escapeHtml(err.message)}</div>`; }
 });
@@ -1241,9 +1023,9 @@ $('searchForm').addEventListener('submit', async (e) => {
 // ---- featured ----
 $('watchFeatured').onclick = async () => {
   try {
-    const { results } = await j('/v1/trending?type=all');
-    const first = results.find((r) => r.type === 'movie') ?? results[0];
-    if (first) openTitle(first);
+    const rails = await j('/v1/rails');
+    const first = rails.movies?.[0] ?? rails.series?.[0];
+    if (first) nmOpenItem(first);
   } catch (e) { status(`Featured failed: ${e.message}`, 'err'); }
 };
 
@@ -1267,8 +1049,6 @@ document.querySelectorAll(
   '.row, .row-head, .search-sec > *, .api-sec > *, .how-sec > *, .faq-sec > *, .faq details, footer > *'
 ).forEach((el) => el.classList.add('reveal'));
 watchReveals();
-
-loadTrending();
 </script>
 </body>
 </html>

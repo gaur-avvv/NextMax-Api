@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { mapSource, reqBase } from './omss.js';
-import { browseHome, browseSections, client, discoverGateway, gatewayPlayPage, mintInToken, modalInfo, postMeta, rawGet, resolveContent, resolveManifestUrl, resolveStreamManifest, search, seasonEpisodes } from './netmirror.js';
+import { browseHome, browseSections, catalogueRails, catalogueSearch, client, discoverGateway, gatewayPlayPage, mintInToken, modalInfo, postMeta, rawGet, resolveContent, resolveManifestUrl, resolveStreamManifest, search, seasonEpisodes } from './netmirror.js';
 import { kv } from './store.js';
 import { config, TTL } from './config.js';
 import { tmdbCatalog, tmdbMatch, tmdbMeta, tmdbNetflix, tmdbSearch, tmdbTrending } from './tmdb.js';
@@ -270,6 +270,22 @@ api.get('/v1/browse', h(async (req, res) => {
     }));
   }
   res.json({ items: slice, total: items.length, enriched: slice.length });
+}));
+
+// NetMirror-only rails: catalogue items bucketed into movies/series/kids/anime.
+api.get('/v1/rails', h(async (req, res) => {
+  const s = session(req);
+  if (!s) return noSession(res);
+  res.json(await catalogueRails(s));
+}));
+
+// NetMirror-native search (no TMDB).
+api.get('/v1/nm-search', h(async (req, res) => {
+  const s = session(req);
+  if (!s) return noSession(res);
+  const q = String(req.query.q ?? '').trim();
+  if (!q) return res.json({ items: [] });
+  res.json({ items: await catalogueSearch(q, s) });
 }));
 
 // The source site's own storefront rows: /pv/homepage.php?ott=pv|nf|lg|dp.
