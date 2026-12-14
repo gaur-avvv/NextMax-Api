@@ -483,28 +483,39 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   // The CDN edge nodes flap: identical requests randomly 404/5xx. Retry a few
   // times before surfacing the failure to hls.js (which would burn its own
   // frag retries and eventually go fatal).
-  let r = await fetchUpstream();
-  const maxAttempts = kind === 'manifest' ? 3 : 6;
-  for (let attempt = 0; attempt < maxAttempts && (r.status === 404 || r.status >= 500); attempt++) {
-    (r.data as { destroy?: () => void })?.destroy?.();
-    await new Promise((res) => setTimeout(res, 400 * (attempt + 1)));
+  let r;
+  try {
     r = await fetchUpstream();
-  }
-
-  if (r.status === 403) {
-    (r.data as { destroy?: () => void })?.destroy?.();
-    session = await refreshSession(session);
-    r = await client.get(target, {
-      headers: { ...upstreamHeaders(session, kind, range, parsed), ...srtHeaders },
-      responseType: wantsText ? 'text' : 'stream',
-    });
+    const maxAttempts = kind === 'manifest' ? 3 : 6;
+    for (let attempt = 0; attempt < maxAttempts && (r.status === 404 || r.status >= 500); attempt++) {
+      (r.data as { destroy?: () => void })?.destroy?.();
+      await new Promise((res) => setTimeout(res, 400 * (attempt + 1)));
+      r = await fetchUpstream();
+    }
 
     if (r.status === 403) {
       (r.data as { destroy?: () => void })?.destroy?.();
-      upstreamLog(kind, target, 403, 'after-refresh');
-      res.setHeader('X-Adapter-Error', 'SessionExpired');
-      return res.status(403).json({ error: 'session_expired' });
+      session = await refreshSession(session);
+      r = await client.get(target, {
+        headers: { ...upstreamHeaders(session, kind, range, parsed), ...srtHeaders },
+        responseType: wantsText ? 'text' : 'stream',
+      });
+
+      if (r.status === 403) {
+        (r.data as { destroy?: () => void })?.destroy?.();
+        upstreamLog(kind, target, 403, 'after-refresh');
+        res.setHeader('X-Adapter-Error', 'SessionExpired');
+        return res.status(403).json({ error: 'session_expired' });
+      }
     }
+  } catch (e) {
+    // Network-level failures (ENOTFOUND on upstream's broken https:///files
+    // URLs, timeouts, resets) never produce an HTTP status — they used to
+    // bypass failover entirely and surface as a bare 502.
+    if (kind === 'manifest' && await failoverManifest(req, res, session, parsed)) return;
+    if ((kind === 'segment' || kind === 'key') && await failoverSegment(req, res, session, parsed)) return;
+    upstreamLog(kind, target, 0, `net:${String((e as Error)?.message ?? e).slice(0, 80)}`);
+    return res.status(502).json({ error: 'upstream_net', detail: String((e as { code?: string })?.code ?? (e as Error)?.message ?? e).slice(0, 120) });
   }
 
   if (r.status >= 400) {

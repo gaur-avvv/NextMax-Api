@@ -60,11 +60,14 @@ apiClient.interceptors.response.use((r) => {
   return r;
 });
 
-async function cached<T>(key: string, ttl: number, fn: () => Promise<T | null>): Promise<T | null> {
+async function cached<T>(key: string, ttl: number, fn: () => Promise<T | null>, cacheNull = true): Promise<T | null> {
   const hit = await kv.get(key).catch(() => null);
   if (hit != null) return hit === 'null' ? null : (JSON.parse(hit) as T);
   const v = await fn();
-  await kv.set(key, v == null ? 'null' : JSON.stringify(v), ttl).catch(() => {});
+  // Nulls are usually transient upstream failures — don't let one bad minute
+  // poison the entry for the whole TTL (search results showed empty
+  // year/genre/type for 30min after a single post.php hiccup).
+  if (v != null || cacheNull) await kv.set(key, v == null ? 'null' : JSON.stringify(v), ttl).catch(() => {});
   return v;
 }
 
@@ -86,7 +89,7 @@ function headers(s: Session, extra: Record<string, string> = {}): Record<string,
 
 export async function search(title: string, s: Session): Promise<{ id: string; t: string }[]> {
   const key = `nm:search:${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 80)}`;
-  return (await cached(key, 600, async () => {
+  return (await cached(key, 6 * 3600, async () => {
     const r = await apiClient.get(`${s.origin}/search.php`, {
       headers: headers(s),
       params: { s: title, t: s.epoch },
@@ -109,7 +112,7 @@ export async function postMeta(id: string, s: Session): Promise<PlayMeta | null>
       }
     }
     return null;
-  });
+  }, false);
 }
 
 export async function mintInToken(s: Session, id: string, type: 'm' | 't'): Promise<string | null> {
