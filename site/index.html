@@ -792,7 +792,11 @@ function play(url) {
   let tries = 0;
   _playIv = setInterval(() => {
     if (!player) return;
-    if (!player.paused || ++tries > 120) { stopPlayKick(); return; }
+    if (!player.paused) { stopPlayKick(); return; }
+    // ~45s without playback starting = the stream is dead upstream (removed
+    // files, expired handshake). hls.js would keep retrying silently — say so.
+    if (++tries === 90) status('Stream unavailable — this title may have been removed upstream. Try another.', 'err');
+    if (tries > 120) { stopPlayKick(); return; }
     kick();
   }, 500);
   for (const ev of ['pointerdown', 'keydown']) {
