@@ -18,9 +18,11 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} }
 // hls.js buffer presets. Engine options are only read when the playback engine
 // is built, so a preset applies on the next source load — never mid-stream.
 const BUFFER_PRESETS = {
-  low:    { maxBufferLength: 10, maxMaxBufferLength: 30,  backBufferLength: 20,  maxBufferSize: 40 * 1024 * 1024 },
-  normal: { maxBufferLength: 30, maxMaxBufferLength: 120, backBufferLength: 60,  maxBufferSize: 80 * 1024 * 1024 },
-  high:   { maxBufferLength: 60, maxMaxBufferLength: 300, backBufferLength: 120, maxBufferSize: 160 * 1024 * 1024 },
+  // Upstream purges segments in ~90s bursts — the buffer must be deeper than
+  // the longest expected dead window or every burst freezes playback.
+  low:    { maxBufferLength: 30, maxMaxBufferLength: 90,  backBufferLength: 30,  maxBufferSize: 60 * 1024 * 1024 },
+  normal: { maxBufferLength: 90, maxMaxBufferLength: 300, backBufferLength: 90,  maxBufferSize: 160 * 1024 * 1024 },
+  high:   { maxBufferLength: 150, maxMaxBufferLength: 600, backBufferLength: 150, maxBufferSize: 320 * 1024 * 1024 },
 };
 const bufferConfig = () => ({
   ...BUFFER_PRESETS[lsGet(LS.buffer, 'normal')] ?? BUFFER_PRESETS.normal,

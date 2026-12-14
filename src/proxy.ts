@@ -502,7 +502,10 @@ async function failoverSegment(
   if (!fm) return false;
   const ref = segToPl.get(parsed.href);
   const ep = fileToEpisode.get(`${s.id}:${fm[1]}`);
-  if (!ref || !ep) return false;
+  if (!ref || !ep) {
+    upstreamLog('segfail', parsed.href, 0, `skip:ref=${!!ref},ep=${!!ep}`);
+    return false;
+  }
 
   const key = `${s.id}:${ep.episodeId}:${fm[2]}`;
   let ent = liveVariants.get(key);
@@ -511,7 +514,10 @@ async function failoverSegment(
     await scanLiveSources({ ...s }, ep.episodeId, ep.type, true).catch(() => null);
     ent = liveVariants.get(key);
   }
-  if (!ent || Date.now() - ent.at > 15 * 60_000) return false;
+  if (!ent || Date.now() - ent.at > 15 * 60_000) {
+    upstreamLog('segfail', parsed.href, 0, 'skip:no-alternates');
+    return false;
+  }
 
   const plName = new URL(ref.pl).pathname.split('/').pop() ?? '';
   const idx = ref.idx;
@@ -554,6 +560,7 @@ async function failoverSegment(
       return true;
     } catch { /* try next source */ }
   }
+  upstreamLog('segfail', parsed.href, 0, `all-alts-failed:${ent.urls.length}`);
   return false;
 }
 
