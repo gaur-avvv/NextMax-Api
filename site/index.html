@@ -616,6 +616,29 @@ function bindPlayer() {
 }
 const _bindPoll = setInterval(() => { if (bindPlayer()) clearInterval(_bindPoll); }, 150);
 
+// Stall watchdog: mobile browsers and flaky networks can leave the video
+// "playing" but frozen — currentTime stops advancing while paused=false.
+// Nudge play() after ~20s frozen; if still frozen at ~35s, reload the same
+// stream and resume near the stall point (max 3 auto-recoveries per title).
+let _lastT = -1, _stallSince = 0, _stallRecoveries = 0;
+setInterval(() => {
+  if (!player || player.paused || player.ended || !player.duration) { _stallSince = 0; _lastT = -1; return; }
+  const t = player.currentTime;
+  if (t > _lastT + 0.4) { _lastT = t; _stallSince = 0; _stallRecoveries = 0; return; }
+  _lastT = t;
+  if (!_stallSince) _stallSince = Date.now();
+  const frozenMs = Date.now() - _stallSince;
+  if (frozenMs > 20000 && frozenMs < 34000) {
+    try { player.play?.().catch(() => {}); } catch {}
+  } else if (frozenMs >= 34000 && _stallRecoveries < 3 && window._lastSrc) {
+    _stallRecoveries++;
+    _stallSince = 0;
+    _pendingSeek = Math.max(0, player.currentTime - 8);
+    status('Reconnecting…');
+    window.dispatchEvent(new CustomEvent('nm:set-source', { detail: window._lastSrc }));
+  }
+}, 5000);
+
 // The skin pops a modal on ANY media error — including transient upstream
 // segment failures that hls.js retries and recovers from, which made the
 // dialog flash constantly during healthy playback. Auto-dismiss it; genuine
