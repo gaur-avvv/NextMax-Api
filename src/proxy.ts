@@ -324,34 +324,11 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
     ...(await gatewayCandidates()),
   ])].filter((g) => g && g !== session.origin);
 
-  // Each playlist.php source is a separate quality master (Full HD / Mid HD /
-  // Low HD). Fetch them all and merge into one master so players get every
-  // rendition in the quality selector.
-  let masters: { url: string; body: string; label?: string }[] = [];
-  let playlistTracks: PlaylistTrack[] = [];
-  for (const gw of gateways) {
-    session.gateway = gw;
-    const pls = await resolvePlaylists(session, gw, episodeId, token);
-    if (!pls.length) continue;
-    const fetched = await Promise.all(pls.map(async (pl) => {
-      const rr = await client.get(pl.url, {
-        headers: upstreamHeaders(session, 'manifest', undefined, new URL(pl.url)),
-      });
-      if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
-      const body = String(rr.data ?? '');
-      return body.includes('#EXTM3U') ? { url: pl.url, body, label: pl.label } : null;
-    }));
-    const ok = fetched.filter((x): x is NonNullable<typeof x> => !!x);
-    if (ok.length) { masters = ok; playlistTracks = pls[0].tracks; break; }
-  }
-  if (!masters.length) {
-    return res.status(502).json({ error: 'manifest_not_found' });
-  }
-
   // Upstream purges media files but leaves master playlists behind, so a
   // title can look alive while every rendition 404s ("File Has been
-  // Removed."). Preflight each variant playlist and drop dead ones — if
-  // nothing survives, fail fast instead of letting hls.js stall for a minute.
+  // Removed."). Each gateway serves its own file copy — when one copy is
+  // dead, fall through to the next gateway and merge whatever variants
+  // survive, so playback keeps working off alternate sources.
   const alive = new Map<string, Promise<boolean>>();
   const variantAlive = (raw: string, base: string): Promise<boolean> => {
     const abs = new URL(raw, base).href;
@@ -376,30 +353,72 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
     return p;
   };
 
-  let keptVariants = 0;
-  masters = await Promise.all(masters.map(async (m) => {
-    const lines = m.body.split('\n');
-    const out: string[] = [];
-    let kept = 0;
-    for (let i = 0; i < lines.length; i++) {
-      const l = lines[i];
-      if (l.startsWith('#EXT-X-STREAM-INF')) {
-        let j = i + 1;
-        while (j < lines.length && lines[j].trimStart().startsWith('#')) j++;
-        const uri = lines[j]?.trim();
-        if (uri && !uri.startsWith('#')) {
-          if (await variantAlive(uri, m.url)) { kept++; out.push(l); continue; }
-          i = j; // skip URI line + variant-specific tags
-          continue;
+  // Drop dead variants from one gateway's masters; returns surviving masters.
+  const filterDead = async (list: { url: string; body: string; label?: string }[]) => {
+    const kept: typeof list = [];
+    let keptVariants = 0;
+    for (const m of await Promise.all(list.map(async (m) => {
+      const lines = m.body.split('\n');
+      const out: string[] = [];
+      let n = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i];
+        if (l.startsWith('#EXT-X-STREAM-INF')) {
+          let j = i + 1;
+          while (j < lines.length && lines[j].trimStart().startsWith('#')) j++;
+          const uri = lines[j]?.trim();
+          if (uri && !uri.startsWith('#')) {
+            if (await variantAlive(uri, m.url)) { n++; out.push(l); continue; }
+            i = j; // skip URI line + variant-specific tags
+            continue;
+          }
         }
+        out.push(l);
       }
-      out.push(l);
+      return { ...m, body: out.join('\n'), n };
+    }))) {
+      keptVariants += m.n;
+      if (m.n) kept.push({ url: m.url, body: m.body, label: m.label });
     }
-    keptVariants += kept;
-    return { ...m, body: out.join('\n') };
-  }));
-  if (!keptVariants) {
-    return res.status(502).json({ error: 'content_removed' });
+    return { kept, keptVariants };
+  };
+
+  // Each playlist.php source is a separate quality master (Full HD / Mid HD /
+  // Low HD). Fetch them all and merge into one master so players get every
+  // rendition in the quality selector.
+  const masters: { url: string; body: string; label?: string }[] = [];
+  let playlistTracks: PlaylistTrack[] = [];
+  let sawMasters = false, totalKept = 0;
+  for (const gw of gateways) {
+    session.gateway = gw;
+    const pls = await resolvePlaylists(session, gw, episodeId, token);
+    if (!pls.length) continue;
+    const fetched = await Promise.all(pls.map(async (pl) => {
+      const rr = await client.get(pl.url, {
+        headers: upstreamHeaders(session, 'manifest', undefined, new URL(pl.url)),
+      });
+      if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
+      const body = String(rr.data ?? '');
+      return body.includes('#EXTM3U') ? { url: pl.url, body, label: pl.label } : null;
+    }));
+    const ok = fetched.filter((x): x is NonNullable<typeof x> => !!x);
+    if (!ok.length) continue;
+    sawMasters = true;
+    const { kept, keptVariants } = await filterDead(ok);
+    if (!kept.length) {
+      upstreamLog('stream', gw, 0, 'all-variants-dead');
+      continue; // this gateway's file copy is gone — try the next one
+    }
+    masters.push(...kept);
+    totalKept += keptVariants;
+    if (!playlistTracks.length) playlistTracks = pls[0].tracks;
+    // A full ladder (3+ renditions) from one gateway is enough — extra
+    // gateways only add preflight latency. Keep scanning only while the
+    // merged result is thin.
+    if (totalKept >= 3) break;
+  }
+  if (!masters.length) {
+    return res.status(502).json({ error: sawMasters ? 'content_removed' : 'manifest_not_found' });
   }
 
   await saveGateway(session, session.gateway);
