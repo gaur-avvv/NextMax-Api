@@ -85,6 +85,21 @@ export function noteInToken(sessionId: string, fileId: string, episodeId: string
   inTokens.set(`${sessionId}:${fileId}`, { token, episodeId, type, at: Date.now() });
 }
 
+// Verified-alive variant playlist directories per (session, fileId, res).
+// Segments on a dead copy can be fetched from an alternate gateway's copy —
+// the segment paths are identical across copies of the same encode.
+const liveVariants = new Map<string, { dirs: string[]; at: number }>();
+function noteLiveVariants(sessionId: string, vars: { fileId: string; res: string; dir: string }[]) {
+  for (const v of vars) {
+    const key = `${sessionId}:${v.fileId}:${v.res}`;
+    const e = liveVariants.get(key) ?? { dirs: [], at: 0 };
+    if (!e.dirs.includes(v.dir)) e.dirs.push(v.dir);
+    e.dirs = e.dirs.slice(-8);
+    e.at = Date.now();
+    liveVariants.set(key, e);
+  }
+}
+
 // Upstream failure log — segment/manifest proxy errors are otherwise silent,
 // which makes mid-playback stalls impossible to diagnose after the fact.
 const LOG_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -198,7 +213,8 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   // times before surfacing the failure to hls.js (which would burn its own
   // frag retries and eventually go fatal).
   let r = await fetchUpstream();
-  for (let attempt = 0; attempt < 3 && (r.status === 404 || r.status >= 500); attempt++) {
+  const maxAttempts = kind === 'manifest' ? 3 : 6;
+  for (let attempt = 0; attempt < maxAttempts && (r.status === 404 || r.status >= 500); attempt++) {
     (r.data as { destroy?: () => void })?.destroy?.();
     await new Promise((res) => setTimeout(res, 400 * (attempt + 1)));
     r = await fetchUpstream();
@@ -223,6 +239,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   if (r.status >= 400) {
     (r.data as { destroy?: () => void })?.destroy?.();
     if (kind === 'manifest' && await failoverManifest(req, res, session, parsed)) return;
+    if ((kind === 'segment' || kind === 'key') && await failoverSegment(req, res, session, parsed)) return;
     upstreamLog(kind, target, r.status);
     return res.status(r.status).json({ error: 'upstream', status: r.status });
   }
@@ -330,7 +347,10 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
     return p;
   };
 
-  // Drop dead variants from one gateway's masters; returns surviving masters.
+  // Drop dead variants from one gateway's masters; returns surviving masters
+  // plus the absolute URLs of variants verified alive (used for segment
+  // failover — alternate copies serve identical segment paths).
+  const liveVars: { fileId: string; res: string; dir: string }[] = [];
   const filterDead = async (list: { url: string; body: string; label?: string }[]) => {
     const kept: typeof list = [];
     let keptVariants = 0;
@@ -345,7 +365,13 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
           while (j < lines.length && lines[j].trimStart().startsWith('#')) j++;
           const uri = lines[j]?.trim();
           if (uri && !uri.startsWith('#')) {
-            if (await variantAlive(uri, m.url)) { n++; out.push(l); continue; }
+            if (await variantAlive(uri, m.url)) {
+              n++; out.push(l);
+              const abs = new URL(uri, m.url).href;
+              const fm = /\/files\/([^/]+)\/([^/]+)\//.exec(new URL(abs).pathname);
+              if (fm) liveVars.push({ fileId: fm[1], res: fm[2], dir: abs.slice(0, abs.lastIndexOf('/') + 1) });
+              continue;
+            }
             i = j; // skip URI line + variant-specific tags
             continue;
           }
@@ -393,6 +419,7 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
     if (totalKept >= 3) break;
   }
   if (goodGw) s.gateway = goodGw;
+  noteLiveVariants(s.id, liveVars);
   return { masters, tracks: playlistTracks, sawMasters };
 }
 
@@ -434,6 +461,44 @@ async function failoverManifest(
   const base = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
   res.redirect(302, `${base}/manifest/${Buffer.from(pick, 'utf8').toString('base64url')}?token=${encodeURIComponent(mintToken(s.id, s))}&ff=1`);
   return true;
+}
+
+// Segment/key failover: individual files get purged mid-playback while other
+// gateways' copies stay alive. Try the same path under each verified-alive
+// variant directory from scanLiveSources and stream the first that works.
+async function failoverSegment(
+  req: import('express').Request, res: import('express').Response,
+  s: Session, parsed: URL,
+): Promise<boolean> {
+  const m = /\/files\/([^/]+)\/([^/]+)\//.exec(parsed.pathname);
+  if (!m) return false;
+  const ent = liveVariants.get(`${s.id}:${m[1]}:${m[2]}`);
+  if (!ent || Date.now() - ent.at > 15 * 60_000) return false;
+  const suffix = parsed.pathname.slice(m[0].length);
+
+  for (const dir of ent.dirs) {
+    const d = new URL(dir);
+    if (d.hostname === parsed.hostname) continue; // same dead copy
+    const alt = d.href + suffix;
+    try {
+      const r = await client.get(alt, {
+        headers: { ...upstreamHeaders(s, 'segment', req.headers.range as string | undefined, d), 'Accept-Encoding': 'identity' },
+        responseType: 'stream',
+        timeout: 10000,
+      });
+      if (r.status !== 200) { (r.data as { destroy?: () => void })?.destroy?.(); continue; }
+      upstreamLog('segfailover', parsed.href, 0, `-> ${d.hostname}${parsed.pathname.slice(0, 60)}`);
+      res.status(200);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', String(r.headers['content-type'] ?? 'application/octet-stream'));
+      if (r.headers['content-length']) res.setHeader('Content-Length', String(r.headers['content-length']));
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      r.data.pipe(res);
+      r.data.on('error', () => res.destroy());
+      return true;
+    } catch { /* try next source */ }
+  }
+  return false;
 }
 
 // Lazy master-manifest route: performs the play handshake, then serves the rewritten manifest.

@@ -24,12 +24,14 @@ const BUFFER_PRESETS = {
 };
 const bufferConfig = () => ({
   ...BUFFER_PRESETS[lsGet(LS.buffer, 'normal')] ?? BUFFER_PRESETS.normal,
-  // Upstream CDNs flake on individual segments; give hls.js more rope before
-  // it escalates to a fatal error (which pops the skin's error dialog).
-  fragLoadingMaxRetry: 8,
-  fragLoadingRetryDelay: 800,
-  manifestLoadingMaxRetry: 4,
-  levelLoadingMaxRetry: 4,
+  // Upstream CDNs purge segments in bursts that can last minutes; give hls.js
+  // enough rope to ride them out before it escalates to a fatal error (which
+  // pops the skin's error dialog and stops playback).
+  fragLoadingMaxRetry: 30,
+  fragLoadingRetryDelay: 1000,
+  fragLoadingMaxRetryDelay: 8000,
+  manifestLoadingMaxRetry: 8,
+  levelLoadingMaxRetry: 8,
 });
 
 const trackLabel = (t) => t.label || t.language || t.id || 'Track';
