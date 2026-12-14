@@ -831,7 +831,13 @@ for (const [key, label] of NM_OTTS) {
 }
 paintNmOtt();
 
+// Registry of every catalogue item we've rendered — powers instant local
+// search across rails, sections, related and continue-watching cards.
+const CAT = new Map();
+const catRegister = (it) => { if (it?.id) CAT.set(it.id, it); };
+
 function nmCardEl(it) {
+  catRegister(it);
   const a = document.createElement('a');
   a.className = 'card';
   a.href = '#top';
@@ -971,6 +977,7 @@ function saveProgress() {
 }
 
 function cwCardEl(e) {
+  catRegister(e.item);
   const a = document.createElement('a');
   a.className = 'card';
   a.href = '#top';
@@ -1072,20 +1079,41 @@ async function loadNmSections() {
 }
 loadNmSections();
 
-// ---- search ----
-$('searchForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const q = $('q').value.trim();
-  if (!q) return;
+// ---- search: instant local matches across everything loaded + server search ----
+let _searchT = null;
+async function runSearch(q) {
   const el = $('searchResults');
+  if (!q) { el.innerHTML = ''; return; }
   el.innerHTML = '<div class="row-empty">Searching…</div>';
+  const ql = q.toLowerCase();
+  const local = [...CAT.values()].filter((it) => (it.title || '').toLowerCase().includes(ql));
   try {
     const { items } = await j(`/v1/nm-search?q=${encodeURIComponent(q)}`);
+    const seen = new Set(local.map((x) => x.id));
+    const merged = [...local, ...items.filter((x) => !seen.has(x.id))];
     el.innerHTML = '';
-    if (!items.length) { el.innerHTML = '<div class="row-empty">No matches.</div>'; return; }
-    for (const it of items) el.appendChild(nmCardEl(it));
-    revealCards(el);
-  } catch (err) { el.innerHTML = `<div class="row-empty">${escapeHtml(err.message)}</div>`; }
+    if (!merged.length) { el.innerHTML = '<div class="row-empty">No matches.</div>'; return; }
+    for (const it of merged) el.appendChild(nmCardEl(it));
+  } catch (err) {
+    // Server search unavailable — local catalogue matches still work.
+    el.innerHTML = '';
+    if (local.length) { for (const it of local) el.appendChild(nmCardEl(it)); }
+    else el.innerHTML = `<div class="row-empty">${escapeHtml(err.message)}</div>`;
+  }
+  revealCards(el);
+}
+$('q').addEventListener('input', () => {
+  clearTimeout(_searchT);
+  _searchT = setTimeout(() => runSearch($('q').value.trim()), 300);
+});
+$('searchForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  clearTimeout(_searchT);
+  runSearch($('q').value.trim());
+});
+// Nav "Search" jumps to the box AND focuses it.
+document.querySelector('nav a[href="#search"]')?.addEventListener('click', () => {
+  setTimeout(() => $('q')?.focus(), 80);
 });
 
 // ---- featured ----
