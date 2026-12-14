@@ -1,11 +1,44 @@
 import { Redis } from 'ioredis';
 import { config } from './config.js';
 import type { Session } from './types.js';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Redis is an optional cache. Every op falls back to a per-process memory store
 // when Redis is absent or unreachable, and auto-recovers on 'ready'.
+// The memory store is mirrored to data/kv/ on disk so catalogue caches
+// (rails, sections, postMeta) survive dev-server restarts instead of forcing
+// a full upstream re-enrichment on every boot.
 const mem = new Map<string, { v: string; exp: number }>();
 const memSets = new Map<string, Set<string>>();
+
+const KV_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'kv');
+const keyFile = (k: string) => join(KV_DIR, encodeURIComponent(k) + '.json');
+
+function diskSet(k: string, e: { v: string; exp: number }) {
+  try {
+    mkdirSync(KV_DIR, { recursive: true });
+    writeFileSync(keyFile(k), JSON.stringify(e));
+  } catch {}
+}
+function diskDel(k: string) {
+  try { rmSync(keyFile(k), { force: true }); } catch {}
+}
+// Restore non-expired entries on boot.
+try {
+  if (existsSync(KV_DIR)) {
+    const now = Date.now();
+    for (const f of readdirSync(KV_DIR)) {
+      if (!f.endsWith('.json')) continue;
+      try {
+        const e = JSON.parse(readFileSync(join(KV_DIR, f), 'utf8')) as { v: string; exp: number };
+        const k = decodeURIComponent(f.slice(0, -5));
+        if (e?.v != null && (!e.exp || e.exp > now)) mem.set(k, e);
+      } catch {}
+    }
+  }
+} catch {}
 
 const memGet = (k: string) => {
   const e = mem.get(k);
@@ -13,8 +46,11 @@ const memGet = (k: string) => {
   if (e.exp && e.exp < Date.now()) { mem.delete(k); return undefined; }
   return e.v;
 };
-const memSet = (k: string, v: string, ttlSec = 0) =>
-  mem.set(k, { v, exp: ttlSec ? Date.now() + ttlSec * 1000 : 0 });
+const memSet = (k: string, v: string, ttlSec = 0) => {
+  const e = { v, exp: ttlSec ? Date.now() + ttlSec * 1000 : 0 };
+  mem.set(k, e);
+  diskSet(k, e);
+};
 const memSadd = (set: string, k: string) => {
   let s = memSets.get(set);
   if (!s) { s = new Set(); memSets.set(set, s); }
@@ -48,7 +84,7 @@ if (config.redisUrl) {
 export const store = {
   async get(k: string): Promise<string | null> {
     if (!down && redis) {
-      try { const v = await redis.get(k); ok(); return v; } catch { bad(); }
+      try { const v = await redis.get(k); ok(); return v ?? memGet(k) ?? null; } catch { bad(); }
     }
     return memGet(k) ?? null;
   },
@@ -61,6 +97,7 @@ export const store = {
   },
   async del(k: string): Promise<void> {
     mem.delete(k);
+    diskDel(k);
     if (!down && redis) {
       try { await redis.del(k); ok(); } catch { bad(); }
     }
