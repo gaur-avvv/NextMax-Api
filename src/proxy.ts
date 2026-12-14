@@ -125,7 +125,7 @@ function cacheMediaPlaylist(plUrl: string, body: string, s?: Session) {
     if (segToPl.size > 20000) segToPl.delete(segToPl.keys().next().value!);
     segToPl.set(segs[i], { pl: plUrl, idx: i });
   }
-  if (s) prefetchSegments(s, segs);
+  if (s) prefetchSegments(s, plUrl, 0, 60);
 }
 
 // ---- segment disk cache + background prefetch ----
@@ -179,17 +179,22 @@ function segCachePut(url: string, stream: NodeJS.ReadableStream, ct: string): vo
 }
 
 const prefetching = new Set<string>();
-function prefetchSegments(s: Session, segs: string[]) {
-  const key = segs[0] ?? '';
-  if (!key || prefetching.has(key)) return;
+const prefetchBusy = new Set<string>();
+// Prefetch a sliding window AHEAD of the demanded position instead of the
+// whole playlist upfront — same purge protection, a fraction of the bandwidth,
+// and resume-friendly (no wasted download of segments before the start point).
+function prefetchSegments(s: Session, plUrl: string, startIdx: number, count: number) {
+  const key = `${plUrl}:${startIdx >> 4}`;
+  if (prefetching.has(key)) return;
+  const entry = plCache.get(plUrl);
+  if (!entry) return;
   prefetching.add(key);
   void (async () => {
-    // Cap prefetch depth — ~300 segments ≈ over an hour of content, plenty to
-    // stay ahead of playback; later segments get cached on demand anyway.
-    const todo = segs.filter((u) => !segCacheGet(u)).slice(0, 300);
+    const todo = entry.segs.slice(startIdx, startIdx + count).filter((u) => !segCacheGet(u) && !prefetchBusy.has(u));
     for (let pass = 0; pass < 2; pass++) {
       for (const u of todo) {
-        if (segCacheGet(u)) continue;
+        if (segCacheGet(u) || prefetchBusy.has(u)) continue;
+        prefetchBusy.add(u);
         try {
           const r = await client.get(u, {
             headers: upstreamHeaders(s, 'segment', undefined, new URL(u)),
@@ -199,7 +204,8 @@ function prefetchSegments(s: Session, segs: string[]) {
           if (r.status === 200) segCachePut(u, r.data as NodeJS.ReadableStream, String(r.headers['content-type'] ?? 'video/mp2t'));
           else (r.data as { destroy?: () => void })?.destroy?.();
         } catch { /* skip — demand fetch will retry */ }
-        await new Promise((res) => setTimeout(res, 120));
+        prefetchBusy.delete(u);
+        await new Promise((res) => setTimeout(res, 150));
       }
     }
     prefetching.delete(key);
@@ -319,6 +325,10 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
       res.setHeader('Content-Type', hit.ct);
       res.setHeader('Content-Length', hit.size);
       res.setHeader('Cache-Control', 'public, max-age=86400');
+      // Advance the prefetch window even on cache hits, or it stalls while
+      // playback runs entirely from disk.
+      const info = segToPl.get(target);
+      if (info && session) prefetchSegments(session, info.pl, info.idx + 1, 150);
       createReadStream(hit.file).pipe(res);
       return;
     }
@@ -422,6 +432,9 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   // replays are instant.
   if ((kind === 'segment' || kind === 'key') && !range && r.status === 200) {
     segCachePut(target, r.data as NodeJS.ReadableStream, ct);
+    // Keep the prefetch window ~150 segments ahead of the playhead.
+    const info = segToPl.get(target);
+    if (info && session) prefetchSegments(session, info.pl, info.idx + 1, 150);
   }
   r.data.pipe(res);
   r.data.on('error', (e: Error) => {
