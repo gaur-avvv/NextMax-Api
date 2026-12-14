@@ -615,6 +615,18 @@ function bindPlayer() {
 }
 const _bindPoll = setInterval(() => { if (bindPlayer()) clearInterval(_bindPoll); }, 150);
 
+// The skin pops a modal on ANY media error — including transient upstream
+// segment failures that hls.js retries and recovers from, which made the
+// dialog flash constantly during healthy playback. Auto-dismiss it; genuine
+// failures still surface via the #status line and the video 'error' event.
+setInterval(() => {
+  const bd = document.querySelector('.media-dialog-backdrop[data-open]');
+  const close = document.querySelector('.media-dialog-close');
+  if (!close) return;
+  const open = bd || (close.offsetParent !== null && getComputedStyle(close).visibility !== 'hidden');
+  if (open) setTimeout(() => { try { close.click(); } catch {} }, 700);
+}, 800);
+
 // Broken/missing posters: drop the img so the uniform 2:3 frame shows a clean
 // placeholder instead of a broken-image icon at a random size.
 document.addEventListener('error', (e) => {

@@ -86036,7 +86036,15 @@ var BUFFER_PRESETS = {
   normal: { maxBufferLength: 30, maxMaxBufferLength: 120, backBufferLength: 60, maxBufferSize: 80 * 1024 * 1024 },
   high: { maxBufferLength: 60, maxMaxBufferLength: 300, backBufferLength: 120, maxBufferSize: 160 * 1024 * 1024 }
 };
-var bufferConfig = () => BUFFER_PRESETS[lsGet(LS.buffer, "normal")] ?? BUFFER_PRESETS.normal;
+var bufferConfig = () => ({
+  ...BUFFER_PRESETS[lsGet(LS.buffer, "normal")] ?? BUFFER_PRESETS.normal,
+  // Upstream CDNs flake on individual segments; give hls.js more rope before
+  // it escalates to a fatal error (which pops the skin's error dialog).
+  fragLoadingMaxRetry: 8,
+  fragLoadingRetryDelay: 800,
+  manifestLoadingMaxRetry: 4,
+  levelLoadingMaxRetry: 4
+});
 var trackLabel = (t) => t.label || t.language || t.id || "Track";
 var mediaEl = () => window.__nmVideo;
 function skip(sec) {
