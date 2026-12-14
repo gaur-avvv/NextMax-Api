@@ -630,8 +630,11 @@ function recoverStream() {
   const repeat = window._lastStallPos != null && Math.abs(pos - window._lastStallPos) < 15;
   window._lastStallPos = pos;
   _pendingSeek = repeat ? pos + 45 : Math.max(0, pos - 8);
+  // play() re-dispatches nm:set-source AND applies the seek + autoplay kick —
+  // a bare source swap leaves the video paused at 0, which is the "stopped"
+  // the user kept seeing.
+  play(window._lastSrc);
   status(repeat ? 'Skipping ahead…' : 'Reconnecting…');
-  window.dispatchEvent(new CustomEvent('nm:set-source', { detail: window._lastSrc }));
 }
 setInterval(() => {
   if (!player || player.paused || player.ended || !player.duration) { _stallSince = 0; _lastT = -1; return; }
