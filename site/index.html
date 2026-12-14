@@ -42,6 +42,9 @@ html, body { overflow-x: clip; }
 button, a, .card, summary { -webkit-tap-highlight-color: transparent; }
 /* Stop double-tap zoom delays/zoom on controls. */
 button, a, input, select, .scroller, .card { touch-action: manipulation; }
+/* No accidental text selection while tapping player controls. */
+.player-shell, .pbar { -webkit-user-select: none; user-select: none; }
+body.nav-open { overflow: hidden; }
 body {
   font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
   color: var(--ink);
@@ -63,8 +66,8 @@ img { display: block; }
 
 /* ---------- nav: floating glass island ---------- */
 nav {
-  position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
-  z-index: 50; width: max-content; max-width: calc(100vw - 20px);
+  position: fixed; top: 14px; left: 0; right: 0; margin-inline: auto;
+  z-index: 80; width: max-content; max-width: calc(100vw - 20px);
   display: flex; align-items: center; justify-content: space-between; gap: 20px;
   padding: 9px 10px 9px 22px;
   background: rgba(14,14,20,.72);
@@ -93,29 +96,39 @@ nav a:hover, nav a:focus-visible { color: var(--ink); background: rgba(255,255,2
 .nav-toggle.open span:first-child { top: 18px; transform: rotate(45deg); }
 .nav-toggle.open span:last-child { top: 18px; transform: rotate(-45deg); }
 @media (max-width: 720px) {
-  nav { top: 10px; padding: 8px 8px 8px 16px; gap: 10px; }
+  nav { top: calc(10px + env(safe-area-inset-top)); padding: 8px 8px 8px 16px; gap: 10px; }
   .nav-toggle { display: block; }
-  nav ul {
-    display: none; position: absolute; top: calc(100% + 10px); left: 50%;
-    transform: translateX(-50%); width: min(340px, calc(100vw - 28px));
-    flex-direction: column; align-items: stretch; gap: 2px; padding: 10px;
-    background: rgba(14,14,20,.94);
-    -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
-    border: 1px solid rgba(255,255,255,.1); border-radius: 22px;
-    box-shadow: 0 28px 64px -20px rgba(0,0,0,.85);
-  }
-  nav.open ul { display: flex; }
-  nav ul li { animation: navIn .5s var(--ease) both; }
-  nav ul li:nth-child(2) { animation-delay: .05s; }
-  nav ul li:nth-child(3) { animation-delay: .1s; }
-  nav ul li:nth-child(4) { animation-delay: .15s; }
-  nav ul li:nth-child(5) { animation-delay: .2s; }
-  nav ul li:nth-child(6) { animation-delay: .25s; }
-  nav ul li:nth-child(7) { animation-delay: .3s; }
-  nav ul a { display: block; padding: 13px 14px; font-size: .95rem; color: var(--ink); border-radius: 14px; }
-  nav ul a:hover { background: rgba(255,255,255,.07); }
+  /* The pill's links hide; the fullscreen menu overlay takes over. */
+  nav ul.desk-links { display: none; }
 }
-@keyframes navIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* Fullscreen glass menu — sibling of nav so position:fixed isn't trapped
+   by the pill's transform/backdrop-filter containing block. */
+.mmenu {
+  display: none; position: fixed; inset: 0; z-index: 60;
+  flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 24px;
+  background: rgba(8,8,12,.96);
+  -webkit-backdrop-filter: blur(30px) saturate(1.3); backdrop-filter: blur(30px) saturate(1.3);
+}
+.mmenu.open { display: flex; }
+.mmenu a {
+  display: block; padding: 12px 22px; font-size: clamp(2rem, 9vw, 3.1rem);
+  font-weight: 800; letter-spacing: -0.03em; line-height: 1.1;
+  color: var(--ink); text-decoration: none; border-radius: 18px;
+  opacity: 0; transform: translateY(26px); filter: blur(6px);
+  transition: color .4s var(--ease), transform .5s var(--ease), opacity .5s var(--ease), filter .5s var(--ease);
+}
+.mmenu.open a { opacity: 1; transform: none; filter: none; }
+.mmenu a:hover { color: var(--accent); }
+.mmenu.open a:nth-child(1) { transition-delay: .06s; }
+.mmenu.open a:nth-child(2) { transition-delay: .12s; }
+.mmenu.open a:nth-child(3) { transition-delay: .18s; }
+.mmenu.open a:nth-child(4) { transition-delay: .24s; }
+.mmenu.open a:nth-child(5) { transition-delay: .3s; }
+.mmenu.open a:nth-child(6) { transition-delay: .36s; }
+.mmenu.open a:nth-child(7) { transition-delay: .42s; }
+@media (min-width: 721px) { .mmenu { display: none !important; } }
+@keyframes navIn { from { opacity: 0; transform: translateY(26px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
@@ -180,8 +193,9 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
 }
 .filmstrip .sprocket { width: 30px; height: 18px; }
 .player-shell {
-  position: relative; border-radius: 14px; overflow: hidden;
-  background: #000; border: 1px solid var(--line);
+  position: relative; border-radius: 20px; overflow: hidden;
+  background: #000; border: 1px solid rgba(255,255,255,.1);
+  box-shadow: 0 30px 80px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.06);
 }
 #subOverlay {
   position: absolute; left: 0; right: 0; bottom: 14%; text-align: center;
@@ -201,9 +215,10 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
 }
 .pbar label { color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
 .pbar select, .pbar button {
-  background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line); border-radius: 8px;
-  padding: 6px 10px; font: inherit; font-size: var(--step-small); cursor: pointer;
+  background: rgba(255,255,255,.05); color: var(--ink);
+  border: 1px solid rgba(255,255,255,.12); border-radius: 999px;
+  padding: 7px 14px; font: inherit; font-weight: 500; font-size: var(--step-small); cursor: pointer;
+  transition: border-color .35s var(--ease), background .35s var(--ease);
 }
 .nm-stage { position: relative; }
 .nm-stage .media-skin { cursor: pointer; }
@@ -221,11 +236,12 @@ nav a:focus-visible, button:focus-visible, input:focus-visible, select:focus-vis
 #status .err { color: #ff7a7a; }
 #eps { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-height: 220px; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 #eps button {
-  text-align: left; background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  text-align: left; background: rgba(255,255,255,.05); color: var(--ink);
+  border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 8px 14px;
   font: inherit; font-size: var(--step-small); cursor: pointer;
+  transition: border-color .35s var(--ease), background .35s var(--ease);
 }
-#eps button:hover { border-color: var(--accent); }
+#eps button:hover { border-color: rgba(232,176,75,.6); background: rgba(232,176,75,.07); }
 #eps .em { color: var(--muted); }
 
 /* ---------- rows ---------- */
@@ -435,8 +451,17 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   .hero-actions { margin-top: 26px; gap: 10px; }
   .btn { padding: 12px 20px; }
   .now-line { gap: 10px; }
-  .pbar { gap: 8px; padding-top: 10px; }
+  .pbar {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+    gap: 8px; padding: 12px 2px 4px; scroll-snap-type: x proximity;
+  }
+  .pbar::-webkit-scrollbar { display: none; }
+  .pbar label { flex: none; }
+  .pbar select { min-width: 0; max-width: 128px; }
   .pbar select, .pbar button { padding: 10px 12px; font-size: 1rem; min-height: 44px; }
+  #stats { display: none; }
+  .nm-stage { border-radius: 20px; }
   #eps { max-height: 180px; }
   #eps button { padding: 12px; min-height: 44px; }
   #eps select { font-size: 1rem !important; min-height: 44px; }
@@ -503,7 +528,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 
 <nav>
   <a class="wordmark" href="#top">NEXT<b>MAX</b></a>
-  <ul>
+  <ul class="desk-links">
     <li><a href="#rowMovies">Movies</a></li>
     <li><a href="#rowSeries">Series</a></li>
     <li><a href="#rowKids">Kids</a></li>
@@ -514,10 +539,19 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   </ul>
   <button class="nav-toggle" id="navToggle" aria-label="Menu" aria-expanded="false"><span></span><span></span></button>
 </nav>
+<div class="mmenu" id="mmenu">
+  <a href="#rowMovies">Movies</a>
+  <a href="#rowSeries">Series</a>
+  <a href="#rowKids">Kids</a>
+  <a href="#rowAnime">Anime</a>
+  <a href="#search">Search</a>
+  <a href="#api">API</a>
+  <a href="#faq">FAQ</a>
+</div>
 
 <header class="hero" id="top">
   <div class="hero-copy">
-    <p class="eyebrow">Free streams � No signup</p>
+    <p class="eyebrow">Free streams · No signup</p>
     <h1>Every film.<br><em>One player.</em></h1>
     <p>Search any title, pick a quality and a language, press play. Free streams with subtitles and multi-language audio, straight from the browser.</p>
     <div class="hero-actions">
@@ -695,16 +729,22 @@ for (const ch of NM) {
 // mobile nav toggle
 const navEl = document.querySelector('nav');
 const navToggle = $('navToggle');
+const mmenu = $('mmenu');
 navToggle.onclick = () => {
-  const open = navEl.classList.toggle('open');
+  const open = mmenu.classList.toggle('open');
   navToggle.classList.toggle('open', open);
+  document.body.classList.toggle('nav-open', open);
   navToggle.setAttribute('aria-expanded', String(open));
 };
-navEl.querySelectorAll('ul a').forEach((a) => a.addEventListener('click', () => {
-  navEl.classList.remove('open');
+const closeNav = () => {
+  mmenu.classList.remove('open');
   navToggle.classList.remove('open');
+  document.body.classList.remove('nav-open');
   navToggle.setAttribute('aria-expanded', 'false');
-}));
+};
+mmenu.querySelectorAll('a').forEach((a) => a.addEventListener('click', closeNav));
+navEl.querySelectorAll('ul a').forEach((a) => a.addEventListener('click', closeNav));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNav(); });
 
 // ---- API helpers ----
 // Session token comes from the URL hash (#<token>) once, then persists in
@@ -1073,7 +1113,7 @@ async function nmPickSeries(it) {
     const eps = $('eps');
     eps.innerHTML = '';
     const sel = document.createElement('select');
-    sel.style.cssText = 'background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:var(--step-small)';
+    sel.style.cssText = 'background:rgba(255,255,255,.05);color:var(--ink);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:9px 16px;font:inherit;font-weight:500;font-size:var(--step-small)';
     sel.innerHTML = seasons.map((s) => `<option value="${s.season}">Season ${s.season}${s.episodes ? ` (${s.episodes} eps)` : ''}</option>`).join('');
     const list = document.createElement('div');
     list.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:240px;overflow:auto';
