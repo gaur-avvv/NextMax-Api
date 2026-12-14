@@ -255,7 +255,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   res.setHeader('Cache-Control', kind === 'key' ? 'public, max-age=600' : 'public, max-age=86400');
 
   r.data.pipe(res);
-  r.data.on('error', (e) => {
+  r.data.on('error', (e: Error) => {
     upstreamLog(kind, target, 0, `stream:${String(e?.message ?? e).slice(0, 80)}`);
     res.destroy();
   });
