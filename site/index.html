@@ -621,31 +621,50 @@ const _bindPoll = setInterval(() => { if (bindPlayer()) clearInterval(_bindPoll)
 // Nudge play() after ~20s frozen; if still frozen at ~35s, reload the same
 // stream and resume near the stall point (max 3 auto-recoveries per title).
 let _lastT = -1, _stallSince = 0, _stallRecoveries = 0;
-// Shared stall recovery: resume slightly before the stall point normally,
-// but if we keep freezing at ~the same spot the upstream is missing
-// segments — skip forward past the gap instead of resuming into it.
+// Consecutive-stall escalation: _stallCount counts recoveries since playback
+// last made sustained progress; _skipStep grows each time so a wide damaged
+// region gets jumped instead of looped on.
+let _stallCount = 0, _skipStep = 0, _anchorT = -1;
+// Shared stall recovery. Decides between two failure modes:
+//  - thin buffer ahead  → network is behind; resume slightly earlier
+//  - big buffer but frozen → content hole / decode stall upstream; skip ahead,
+//    with the skip distance growing on each consecutive stall.
 function recoverStream() {
   if (!player || !window._lastSrc) return;
   const pos = player.currentTime;
-  const repeat = window._lastStallPos != null && Math.abs(pos - window._lastStallPos) < 15;
-  window._lastStallPos = pos;
-  _pendingSeek = repeat ? pos + 45 : Math.max(0, pos - 8);
+  let ahead = 0;
+  try { if (player.buffered?.length) ahead = player.buffered.end(player.buffered.length - 1) - pos; } catch {}
+  const starved = ahead < 12;
+  _stallCount++;
+  _anchorT = pos;
+  if (_stallCount >= 2 && !starved) {
+    _skipStep = Math.min((_skipStep || 0) + 30, 120);
+    _pendingSeek = pos + _skipStep;
+  } else {
+    _skipStep = 0;
+    _pendingSeek = Math.max(0, pos - (starved ? 10 : 5));
+  }
   // play() re-dispatches nm:set-source AND applies the seek + autoplay kick —
   // a bare source swap leaves the video paused at 0, which is the "stopped"
   // the user kept seeing.
   play(window._lastSrc);
-  status(repeat ? 'Skipping ahead…' : 'Reconnecting…');
+  status(_stallCount >= 2 && !starved ? `Skipping ahead +${_skipStep}s…` : starved ? 'Buffering…' : 'Reconnecting…');
 }
 setInterval(() => {
   if (!player || player.paused || player.ended || !player.duration) { _stallSince = 0; _lastT = -1; return; }
   const t = player.currentTime;
-  if (t > _lastT + 0.4) { _lastT = t; _stallSince = 0; _stallRecoveries = 0; window._lastStallPos = null; return; }
+  if (t > _lastT + 0.4) {
+    _lastT = t; _stallSince = 0; _stallRecoveries = 0;
+    // Sustained progress past the recovery point → stall streak is over.
+    if (_anchorT >= 0 && t > _anchorT + 25) { _stallCount = 0; _skipStep = 0; _anchorT = -1; }
+    return;
+  }
   _lastT = t;
   if (!_stallSince) _stallSince = Date.now();
   const frozenMs = Date.now() - _stallSince;
   if (frozenMs > 20000 && frozenMs < 34000) {
     try { player.play?.().catch(() => {}); } catch {}
-  } else if (frozenMs >= 34000 && _stallRecoveries < 3 && window._lastSrc) {
+  } else if (frozenMs >= 34000 && _stallRecoveries < 8 && window._lastSrc) {
     _stallRecoveries++;
     _stallSince = 0;
     recoverStream();
@@ -750,6 +769,9 @@ function stopPlayKick() {
 let _pendingSeek = 0;
 function play(url) {
   status('Loading stream…');
+  // New source → fresh stall-escalation state. Recovery re-uses the same URL
+  // so its counters survive; episode switches and new titles reset them.
+  if (url !== window._lastSrc) { _stallCount = 0; _skipStep = 0; _anchorT = -1; _stallRecoveries = 0; }
   window._lastSrc = url;
   clearTimeout(_errRecoverT); _errRecoverT = null;
   document.querySelector('.media-dialog-close')?.click();
