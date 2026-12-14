@@ -465,7 +465,11 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
 
   const alive = new Map<string, Promise<boolean>>();
   const variantAlive = (raw: string, base: string): Promise<boolean> => {
-    const abs = new URL(raw, base).href;
+    let abs: string;
+    try {
+      abs = new URL(raw, base).href;
+      if (!/^https?:\/\//.test(abs) || !abs.includes('.')) return Promise.resolve(false);
+    } catch { return Promise.resolve(false); }
     let p = alive.get(abs);
     if (!p) {
       const probe = () => client.get(abs, {
@@ -496,27 +500,36 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
     let keptVariants = 0;
     for (const m of await Promise.all(list.map(async (m) => {
       const lines = m.body.split('\n');
+      // Collect every variant slot first, then probe ALL of them in parallel —
+      // sequential probes were adding seconds to every stream handshake.
+      const probes: { i: number; uri: string }[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+        let j = i + 1;
+        while (j < lines.length && lines[j].trimStart().startsWith('#')) j++;
+        const uri = lines[j]?.trim();
+        if (uri && !uri.startsWith('#')) probes.push({ i, uri });
+      }
+      const alive = await Promise.all(probes.map((p) => variantAlive(p.uri, m.url)));
+      const dead = new Set(probes.filter((_, k) => !alive[k]).map((p) => p.i));
       const out: string[] = [];
       let n = 0;
       for (let i = 0; i < lines.length; i++) {
-        const l = lines[i];
-        if (l.startsWith('#EXT-X-STREAM-INF')) {
+        if (dead.has(i)) {
           let j = i + 1;
           while (j < lines.length && lines[j].trimStart().startsWith('#')) j++;
-          const uri = lines[j]?.trim();
-          if (uri && !uri.startsWith('#')) {
-            if (await variantAlive(uri, m.url)) {
-              n++; out.push(l);
-              const abs = new URL(uri, m.url).href;
-              const fm = /\/files\/([^/]+)\/([^/]+)\//.exec(new URL(abs).pathname);
-              if (fm) liveVars.push({ fileId: fm[1], res: fm[2], url: abs });
-              continue;
-            }
-            i = j; // skip URI line + variant-specific tags
-            continue;
-          }
+          i = j; // drop STREAM-INF + tags + URI line
+          continue;
         }
-        out.push(l);
+        if (lines[i].startsWith('#EXT-X-STREAM-INF')) n++;
+        out.push(lines[i]);
+      }
+      for (const p of probes.filter((_, k) => alive[k])) {
+        try {
+          const abs = new URL(p.uri, m.url).href;
+          const fm = /\/files\/([^/]+)\/([^/]+)\//.exec(new URL(abs).pathname);
+          if (fm) liveVars.push({ fileId: fm[1], res: fm[2], url: abs });
+        } catch { /* ignore malformed */ }
       }
       return { ...m, body: out.join('\n'), n };
     }))) {
@@ -534,6 +547,7 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
     const pls = await resolvePlaylists(s, gw, episodeId, token);
     if (!pls.length) continue;
     const fetched = await Promise.all(pls.map(async (pl) => {
+      if (!/^https?:\/\//.test(pl.url)) return null;
       const rr = await client.get(pl.url, {
         headers: upstreamHeaders(s, 'manifest', undefined, new URL(pl.url)),
       });
@@ -580,6 +594,12 @@ async function failoverManifest(
 
   // Prefer the same resolution the player asked for (path carries /720p/ etc).
   const want = /\/(\d+)p\//.exec(parsed.pathname)?.[1];
+  if (!want) {
+    // Audio/subtitle playlists (/files/<id>/a/6/6.m3u8) are NOT quality
+    // renditions — redirecting them to a video variant breaks the player.
+    // Map the identical path onto alternate file copies instead.
+    return failoverSamePath(req, res, s, parsed, e.episodeId, e.type);
+  }
   let pick: string | null = null;
   for (const m of live.masters) {
     const lines = m.body.split('\n');
@@ -598,6 +618,64 @@ async function failoverManifest(
 
   const np = new URL(pick);
   upstreamLog('failover', parsed.href, 0, `-> ${np.hostname}${np.pathname.slice(0, 60)}`);
+  const base = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
+  res.redirect(302, `${base}/manifest/${Buffer.from(pick, 'utf8').toString('base64url')}?token=${encodeURIComponent(mintToken(s.id, s))}&ff=1`);
+  return true;
+}
+
+// Failover for non-rendition media playlists (audio, subtitles): rebuild the
+// same path under each alternate file copy's id and probe for a live one.
+async function failoverSamePath(
+  req: import('express').Request, res: import('express').Response,
+  s: Session, parsed: URL, episodeId: string, type: 'm' | 't',
+): Promise<boolean> {
+  const fm = /\/files\/([^/]+)(\/[^?]*)/.exec(parsed.pathname);
+  if (!fm) return false;
+  const suffix = fm[2];
+
+  // Alternate file copies known from liveVariants (keyed per quality).
+  const alts = new Map<string, { origin: string; search: string }>();
+  const gather = () => {
+    for (const [k, ent] of liveVariants) {
+      if (!k.startsWith(`${s.id}:${episodeId}:`)) continue;
+      for (const u of ent.urls) {
+        try {
+          const v = new URL(u);
+          const f = /\/files\/([^/]+)\//.exec(v.pathname)?.[1];
+          if (f && f !== fm[1] && !alts.has(f)) alts.set(f, { origin: v.origin, search: v.search });
+        } catch { /* skip */ }
+      }
+    }
+  };
+  gather();
+  if (!alts.size) {
+    await scanLiveSources({ ...s }, episodeId, type, true).catch(() => null);
+    gather();
+  }
+  if (!alts.size) return false;
+
+  const candidates = [...alts.entries()].slice(0, 8).map(([fid, a]) => {
+    const u = new URL(`/files/${fid}${suffix}`, a.origin);
+    u.search = a.search;
+    return u.href;
+  });
+  const probes = await Promise.all(candidates.map(async (u) => {
+    try {
+      const pr = await client.get(u, {
+        headers: upstreamHeaders(s, 'manifest', undefined, new URL(u)),
+        responseType: 'text',
+        timeout: 8000,
+      });
+      const body = String(pr.data ?? '');
+      const ok = pr.status === 200 && body.includes('#EXTM3U') && !body.includes('#EXT-X-STREAM-INF');
+      (pr.data as { destroy?: () => void })?.destroy?.();
+      return ok ? u : null;
+    } catch { return null; }
+  }));
+  const pick = probes.find(Boolean);
+  if (!pick) return false;
+
+  upstreamLog('failover', parsed.href, 0, `samepath -> ${new URL(pick).hostname}${new URL(pick).pathname.slice(0, 60)}`);
   const base = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
   res.redirect(302, `${base}/manifest/${Buffer.from(pick, 'utf8').toString('base64url')}?token=${encodeURIComponent(mintToken(s.id, s))}&ff=1`);
   return true;
@@ -677,6 +755,11 @@ async function failoverSegment(
   return false;
 }
 
+// Merged master manifests are expensive to build (gateway scan + preflight
+// probes ≈ seconds). Cache per episode for 90s — embedded proxy tokens are
+// valid 24h and dead renditions are still handled by request-time failover.
+const streamCache = new Map<string, { body: string; at: number }>();
+
 // Lazy master-manifest route: performs the play handshake, then serves the rewritten manifest.
 proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   const claims = verifyToken(req.params.token);
@@ -686,6 +769,16 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   // Accept optional .m3u8 suffix (strict players require the extension).
   const episodeId = req.params.episodeId.replace(/\.m3u8$/i, '');
   const type: 'm' | 't' = req.query.type === 'm' ? 'm' : 't';
+
+  const ck = `${session.id}:${episodeId}:${type}`;
+  const cached = streamCache.get(ck);
+  if (cached && Date.now() - cached.at < 90_000) {
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+    res.setHeader('Content-Length', Buffer.byteLength(cached.body));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.end(cached.body);
+  }
+
   const { masters, tracks: playlistTracks, sawMasters } = await scanLiveSources(session, episodeId, type);
   if (!masters.length) {
     return res.status(502).json({ error: sawMasters ? 'content_removed' : 'manifest_not_found' });
@@ -703,6 +796,9 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   res.setHeader('Content-Length', Buffer.byteLength(out));
   res.setHeader('Cache-Control', 'no-store');
   res.end(out);
+
+  if (streamCache.size > 100) streamCache.delete(streamCache.keys().next().value!);
+  streamCache.set(ck, { body: out, at: Date.now() });
 
   // Warm alternate copies in the background: the fast scan stops at the first
   // healthy gateway, but segment failover needs every gateway's live variants
