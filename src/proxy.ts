@@ -77,6 +77,24 @@ function mergeMasters(masters: { rewritten: string }[]): string {
 
 export const proxy = Router();
 
+// Latest `in=` playback token per (session, file). Playlist URLs embed this
+// token and it dies when refreshSession() rotates t_hash_p — so the proxy
+// swaps in a freshly minted one instead of serving the stale URL upstream.
+const inTokens = new Map<string, { token: string; episodeId: string; type: 'm' | 't'; at: number }>();
+export function noteInToken(sessionId: string, fileId: string, episodeId: string, type: 'm' | 't', token: string) {
+  inTokens.set(`${sessionId}:${fileId}`, { token, episodeId, type, at: Date.now() });
+}
+
+async function freshInToken(s: Session, fileId: string): Promise<string | null> {
+  const e = inTokens.get(`${s.id}:${fileId}`);
+  if (!e) return null;
+  if (Date.now() - e.at > 10 * 60_000) {
+    const t = await mintInToken(s, e.episodeId, e.type).catch(() => null);
+    if (t) { e.token = t; e.at = Date.now(); }
+  }
+  return e.token;
+}
+
 // Upstream failure log — segment/manifest proxy errors are otherwise silent,
 // which makes mid-playback stalls impossible to diagnose after the fact.
 const LOG_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -159,7 +177,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   }
 
   const kind = req.params.kind as ResourceKind;
-  const target = Buffer.from(req.params.payload, 'base64url').toString('utf8');
+  let target = Buffer.from(req.params.payload, 'base64url').toString('utf8');
 
   let parsed: URL;
   try { parsed = new URL(target); } catch { return res.status(400).json({ error: 'bad_url' }); }
@@ -176,11 +194,32 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   const srtHeaders = isSrt ? { 'Accept-Encoding': 'identity' } : {};
   const wantsText = kind === 'manifest' || isSrt;
 
+  // Stale `in=` tokens 404 after a session rotation — swap in a fresh one.
+  if (kind === 'manifest') {
+    const fileId = /\/files\/([^/]+)\//.exec(parsed.pathname)?.[1];
+    if (fileId && parsed.searchParams.has('in')) {
+      const fresh = await freshInToken(session, fileId);
+      if (fresh) {
+        parsed.searchParams.set('in', fresh);
+        target = parsed.href;
+      }
+    }
+  }
+
   const range = req.headers.range;
-  let r = await client.get(target, {
-    headers: { ...upstreamHeaders(session, kind, range, parsed), ...srtHeaders },
+  const fetchUpstream = () => client.get(target, {
+    headers: { ...upstreamHeaders(session!, kind, range, parsed), ...srtHeaders },
     responseType: wantsText ? 'text' : 'stream',
   });
+  // The CDN edge nodes flap: identical requests randomly 404/5xx. Retry a few
+  // times before surfacing the failure to hls.js (which would burn its own
+  // frag retries and eventually go fatal).
+  let r = await fetchUpstream();
+  for (let attempt = 0; attempt < 3 && (r.status === 404 || r.status >= 500); attempt++) {
+    (r.data as { destroy?: () => void })?.destroy?.();
+    await new Promise((res) => setTimeout(res, 400 * (attempt + 1)));
+    r = await fetchUpstream();
+  }
 
   if (r.status === 403) {
     (r.data as { destroy?: () => void })?.destroy?.();
@@ -272,6 +311,9 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   const type: 'm' | 't' = req.query.type === 'm' ? 'm' : 't';
   const token = await mintInToken(session, episodeId, type);
   if (!token) return res.status(502).json({ error: 'handshake_failed' });
+  // CDN paths key off the same id as the episode id; remember the fresh `in`
+  // token so the proxy can swap it into playlist URLs after t_hash rotates.
+  noteInToken(session.id, episodeId, episodeId, type, token);
 
   const gateway = await discoverGateway(session, episodeId, token);
   const gateways = [...new Set([
