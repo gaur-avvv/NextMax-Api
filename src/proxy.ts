@@ -106,6 +106,14 @@ function noteLiveVariants(
   }
 }
 
+// Raw media-playlist bodies, keyed by upstream URL. Playlists are ~1.3MB of
+// mostly-identical segment URLs; re-fetching them upstream on every hls.js
+// load was timing out at the 20s axios limit while prefetch saturated the
+// per-IP pipe. Cached bodies are re-rewritten per serve so `?token=` stays
+// fresh; `in=` tokens inside live far longer than the TTL.
+const plBodyCache = new Map<string, { body: string; at: number }>();
+const PL_BODY_TTL = 5 * 60_000;
+
 // Media-playlist cache: segment URL -> {playlist URL, index}. Lets a failed
 // segment find its position so an alternate copy's playlist can serve the
 // same-position segment (copies share segment order, not filenames).
@@ -446,10 +454,31 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
     }
   }
 
+  // Cached media playlist: skip the upstream fetch entirely and re-rewrite
+  // the stored body (fresh proxy tokens, zero upstream traffic).
+  if (kind === 'manifest') {
+    const c = plBodyCache.get(target);
+    if (c && Date.now() - c.at < PL_BODY_TTL && c.body.includes('#EXTM3U')) {
+      cacheMediaPlaylist(target, c.body, session);
+      const out = rewriteManifest(
+        c.body, target,
+        `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`,
+        mintToken(session.id, session),
+      );
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      res.setHeader('Content-Length', Buffer.byteLength(out));
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(out);
+    }
+  }
+
   const range = req.headers.range;
   const fetchUpstream = () => client.get(target, {
     headers: { ...upstreamHeaders(session!, kind, range, parsed), ...srtHeaders },
     responseType: wantsText ? 'text' : 'stream',
+    // Manifests are ~1.3MB; under prefetch load a single connection can need
+    // >20s. Give them room instead of bouncing into hls.js's retry loop.
+    timeout: kind === 'manifest' ? 60_000 : 20_000,
   });
   // The CDN edge nodes flap: identical requests randomly 404/5xx. Retry a few
   // times before surfacing the failure to hls.js (which would burn its own
@@ -514,6 +543,8 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
     }
 
     cacheMediaPlaylist(target, body, session);
+    if (plBodyCache.size > 60) plBodyCache.delete(plBodyCache.keys().next().value!);
+    plBodyCache.set(target, { body, at: Date.now() });
     const out = rewriteManifest(
       body, target,
       `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`,
