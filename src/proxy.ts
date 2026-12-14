@@ -85,18 +85,44 @@ export function noteInToken(sessionId: string, fileId: string, episodeId: string
   inTokens.set(`${sessionId}:${fileId}`, { token, episodeId, type, at: Date.now() });
 }
 
-// Verified-alive variant playlist directories per (session, fileId, res).
+// Verified-alive variant playlist URLs per (session, episodeId, res).
 // Segments on a dead copy can be fetched from an alternate gateway's copy —
-// the segment paths are identical across copies of the same encode.
-const liveVariants = new Map<string, { dirs: string[]; at: number }>();
-function noteLiveVariants(sessionId: string, vars: { fileId: string; res: string; dir: string }[]) {
+// same encode means same segment order, so a dead segment maps by index.
+const liveVariants = new Map<string, { urls: string[]; at: number }>();
+const fileToEpisode = new Map<string, { episodeId: string; type: 'm' | 't' }>();
+function noteLiveVariants(
+  sessionId: string, episodeId: string, type: 'm' | 't',
+  vars: { fileId: string; res: string; url: string }[],
+) {
   for (const v of vars) {
-    const key = `${sessionId}:${v.fileId}:${v.res}`;
-    const e = liveVariants.get(key) ?? { dirs: [], at: 0 };
-    if (!e.dirs.includes(v.dir)) e.dirs.push(v.dir);
-    e.dirs = e.dirs.slice(-8);
+    fileToEpisode.set(`${sessionId}:${v.fileId}`, { episodeId, type });
+    const key = `${sessionId}:${episodeId}:${v.res}`;
+    const e = liveVariants.get(key) ?? { urls: [], at: 0 };
+    if (!e.urls.includes(v.url)) e.urls.push(v.url);
+    e.urls = e.urls.slice(-8);
     e.at = Date.now();
     liveVariants.set(key, e);
+  }
+}
+
+// Media-playlist cache: segment URL -> {playlist URL, index}. Lets a failed
+// segment find its position so an alternate copy's playlist can serve the
+// same-position segment (copies share segment order, not filenames).
+const plCache = new Map<string, { segs: string[]; at: number }>();
+const segToPl = new Map<string, { pl: string; idx: number }>();
+function cacheMediaPlaylist(plUrl: string, body: string) {
+  if (body.includes('#EXT-X-STREAM-INF')) return; // master, not media
+  const segs: string[] = [];
+  for (const l of body.split('\n')) {
+    const t = l.trim();
+    if (t && !t.startsWith('#')) segs.push(new URL(t, plUrl).href);
+  }
+  if (!segs.length) return;
+  if (plCache.size > 40) plCache.delete(plCache.keys().next().value!);
+  plCache.set(plUrl, { segs, at: Date.now() });
+  for (let i = 0; i < segs.length; i++) {
+    if (segToPl.size > 20000) segToPl.delete(segToPl.keys().next().value!);
+    segToPl.set(segs[i], { pl: plUrl, idx: i });
   }
 }
 
@@ -271,6 +297,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
       }
     }
 
+    cacheMediaPlaylist(target, body);
     const out = rewriteManifest(
       body, target,
       `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`,
@@ -308,7 +335,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
 // leaves master playlists behind, and each gateway serves its own copy —
 // copies die independently, so we fall through until renditions that actually
 // exist right now are found.
-async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
+async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', exhaustive = false) {
   const empty = { masters: [] as { url: string; body: string; label?: string }[], tracks: [] as PlaylistTrack[], sawMasters: false };
   const token = await mintInToken(s, episodeId, type).catch(() => null);
   if (!token) return empty;
@@ -350,7 +377,7 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
   // Drop dead variants from one gateway's masters; returns surviving masters
   // plus the absolute URLs of variants verified alive (used for segment
   // failover — alternate copies serve identical segment paths).
-  const liveVars: { fileId: string; res: string; dir: string }[] = [];
+  const liveVars: { fileId: string; res: string; url: string }[] = [];
   const filterDead = async (list: { url: string; body: string; label?: string }[]) => {
     const kept: typeof list = [];
     let keptVariants = 0;
@@ -369,7 +396,7 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
               n++; out.push(l);
               const abs = new URL(uri, m.url).href;
               const fm = /\/files\/([^/]+)\/([^/]+)\//.exec(new URL(abs).pathname);
-              if (fm) liveVars.push({ fileId: fm[1], res: fm[2], dir: abs.slice(0, abs.lastIndexOf('/') + 1) });
+              if (fm) liveVars.push({ fileId: fm[1], res: fm[2], url: abs });
               continue;
             }
             i = j; // skip URI line + variant-specific tags
@@ -413,13 +440,13 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
     totalKept += keptVariants;
     goodGw = gw;
     if (!playlistTracks.length) playlistTracks = pls[0].tracks;
-    // A full ladder (3+ renditions) from one gateway is enough — extra
-    // gateways only add preflight latency. Keep scanning only while the
-    // merged result is thin.
-    if (totalKept >= 3) break;
+    // A full ladder (3+ renditions) from one gateway is enough for playback —
+    // but exhaustive scans (background warm-up / failover) keep going so
+    // alternate copies land in liveVariants for segment failover.
+    if (!exhaustive && totalKept >= 3) break;
   }
   if (goodGw) s.gateway = goodGw;
-  noteLiveVariants(s.id, liveVars);
+  noteLiveVariants(s.id, episodeId, type, liveVars);
   return { masters, tracks: playlistTracks, sawMasters };
 }
 
@@ -464,34 +491,63 @@ async function failoverManifest(
 }
 
 // Segment/key failover: individual files get purged mid-playback while other
-// gateways' copies stay alive. Try the same path under each verified-alive
-// variant directory from scanLiveSources and stream the first that works.
+// gateways' copies stay alive. Alternate copies share segment order but not
+// filenames, so we locate the failed segment's index in its media playlist
+// and fetch the same index from an alternate copy's playlist.
 async function failoverSegment(
   req: import('express').Request, res: import('express').Response,
   s: Session, parsed: URL,
 ): Promise<boolean> {
-  const m = /\/files\/([^/]+)\/([^/]+)\//.exec(parsed.pathname);
-  if (!m) return false;
-  const ent = liveVariants.get(`${s.id}:${m[1]}:${m[2]}`);
-  if (!ent || Date.now() - ent.at > 15 * 60_000) return false;
-  const suffix = parsed.pathname.slice(m[0].length);
+  const fm = /\/files\/([^/]+)\/([^/]+)\//.exec(parsed.pathname);
+  if (!fm) return false;
+  const ref = segToPl.get(parsed.href);
+  const ep = fileToEpisode.get(`${s.id}:${fm[1]}`);
+  if (!ref || !ep) return false;
 
-  for (const dir of ent.dirs) {
-    const d = new URL(dir);
-    if (d.hostname === parsed.hostname) continue; // same dead copy
-    const alt = d.href + suffix;
+  const key = `${s.id}:${ep.episodeId}:${fm[2]}`;
+  let ent = liveVariants.get(key);
+  if ((!ent || Date.now() - ent.at > 15 * 60_000) && ep) {
+    // No warm alternates yet — scan once now (slow path, only on failure).
+    await scanLiveSources({ ...s }, ep.episodeId, ep.type, true).catch(() => null);
+    ent = liveVariants.get(key);
+  }
+  if (!ent || Date.now() - ent.at > 15 * 60_000) return false;
+
+  const plName = new URL(ref.pl).pathname.split('/').pop() ?? '';
+  const idx = ref.idx;
+  for (const vurl of ent.urls) {
+    const v = new URL(vurl);
+    if (v.hostname === parsed.hostname && v.pathname === new URL(ref.pl).pathname) continue;
+    const altPl = new URL(plName, v.href);
+    altPl.search = v.search; // carry the variant's in= token
     try {
-      const r = await client.get(alt, {
-        headers: { ...upstreamHeaders(s, 'segment', req.headers.range as string | undefined, d), 'Accept-Encoding': 'identity' },
-        responseType: 'stream',
+      const pr = await client.get(altPl.href, {
+        headers: upstreamHeaders(s, 'manifest', undefined, altPl),
+        responseType: 'text',
         timeout: 10000,
       });
-      if (r.status !== 200) { (r.data as { destroy?: () => void })?.destroy?.(); continue; }
-      upstreamLog('segfailover', parsed.href, 0, `-> ${d.hostname}${parsed.pathname.slice(0, 60)}`);
-      res.status(200);
+      if (pr.status !== 200) { pr.data?.destroy?.(); continue; }
+      const body = String(pr.data ?? '');
+      if (!body.includes('#EXTM3U') || body.includes('#EXT-X-STREAM-INF')) continue;
+      const segs = body.split('\n').map((l) => l.trim())
+        .filter((l) => l && !l.startsWith('#'))
+        .map((l) => new URL(l, altPl.href).href);
+      const altSeg = segs[idx];
+      if (!altSeg) continue;
+      const r = await client.get(altSeg, {
+        headers: { ...upstreamHeaders(s, 'segment', req.headers.range as string | undefined, new URL(altSeg)), 'Accept-Encoding': 'identity' },
+        responseType: 'stream',
+        timeout: 15000,
+      });
+      if (r.status !== 200 && r.status !== 206) { (r.data as { destroy?: () => void })?.destroy?.(); continue; }
+      upstreamLog('segfailover', parsed.href, 0, `-> ${new URL(altSeg).hostname} idx=${idx}`);
+      res.status(r.status);
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Content-Type', String(r.headers['content-type'] ?? 'application/octet-stream'));
-      if (r.headers['content-length']) res.setHeader('Content-Length', String(r.headers['content-length']));
+      for (const hdr of ['content-length', 'content-range', 'accept-ranges']) {
+        const val = r.headers[hdr];
+        if (val) res.setHeader(hdr, String(val));
+      }
       res.setHeader('Cache-Control', 'public, max-age=86400');
       r.data.pipe(res);
       r.data.on('error', () => res.destroy());
@@ -527,4 +583,9 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   res.setHeader('Content-Length', Buffer.byteLength(out));
   res.setHeader('Cache-Control', 'no-store');
   res.end(out);
+
+  // Warm alternate copies in the background: the fast scan stops at the first
+  // healthy gateway, but segment failover needs every gateway's live variants
+  // cached. Fire-and-forget — playback never waits on this.
+  void scanLiveSources({ ...session }, episodeId, type, true).catch(() => {});
 }));
