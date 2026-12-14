@@ -254,6 +254,9 @@ function kickWhole(s: Session, plUrl: string) {
         const ok = await fetchToCache(s, u);
         prefetchBusy.delete(u);
         if (!ok) failed.push(u);
+        // Pace the prefetch pool: unthrottled whole-title downloads can pull
+        // 10-20MB/s and starve the actual video stream on the same connection.
+        await new Promise((res) => setTimeout(res, 250));
       }
     };
     await Promise.all(Array.from({ length: PREFETCH_CONCURRENCY }, worker));
@@ -869,7 +872,7 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
 
   const ck = `${session.id}:${episodeId}:${type}`;
   const cached = streamCache.get(ck);
-  if (cached && Date.now() - cached.at < 90_000) {
+  if (cached && Date.now() - cached.at < 300_000) {
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
     res.setHeader('Content-Length', Buffer.byteLength(cached.body));
     res.setHeader('Cache-Control', 'no-store');

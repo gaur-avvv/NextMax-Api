@@ -346,7 +346,9 @@ export async function catalogueSearch(q: string, s: Session): Promise<RailItem[]
     };
   }));
   const out = items.filter((x): x is RailItem => !!x);
-  if (out.length) await kv.set(key, JSON.stringify(out), 600).catch(() => {});
+  // 6h like rails — search results are stable, and the cold path costs ~18
+  // serialized post.php calls (~7-12s) per unique query.
+  if (out.length) await kv.set(key, JSON.stringify(out), 6 * 3600).catch(() => {});
   return out;
 }
 
