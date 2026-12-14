@@ -204,7 +204,7 @@ function segCachePut(url: string, stream: NodeJS.ReadableStream, ct: string): vo
 // Per-playlist prefetch state: playhead progress decides both the window
 // position and whether the viewer abandoned the title (idle -> abort).
 const prefetchBusy = new Set<string>();
-const plState = new Map<string, { s: Session; lastAt: number; lastIdx: number; wholeDone: boolean }>();
+const plState = new Map<string, { s: Session; lastAt: number; lastIdx: number; wholeDone: boolean; gen: number; kickedBucket: number }>();
 const idle = (plUrl: string) => {
   const st = plState.get(plUrl);
   return !!st && Date.now() - st.lastAt > PREFETCH_IDLE_MS;
@@ -232,10 +232,13 @@ async function fetchToCache(s: Session, u: string): Promise<boolean> {
 function kickWhole(s: Session, plUrl: string) {
   const st = plState.get(plUrl);
   const entry = plCache.get(plUrl);
-  if (!st || !entry || st.wholeDone || prefetchBusy.has(`whole:${plUrl}`)) return;
-  prefetchBusy.add(`whole:${plUrl}`);
+  if (!st || !entry || st.wholeDone) return;
+  // Generation-keyed runner: a stale runner (from before a seek/resume
+  // reordered the queue) exits on its next loop check via gen mismatch.
+  const gen = ++st.gen;
+  const busyKey = `whole:${plUrl}:${gen}`;
+  prefetchBusy.add(busyKey);
   void (async () => {
-    const n = entry.segs.length;
     const order = entry.segs.map((_, i) => i)
       .sort((a, b) => {
         const da = a > st.lastIdx ? a - st.lastIdx : 1e6 + (st.lastIdx - a);
@@ -247,27 +250,29 @@ function kickWhole(s: Session, plUrl: string) {
     let cursor = 0;
     const worker = async () => {
       while (cursor < todo.length) {
-        if (idle(plUrl)) return;
+        if (st.gen !== gen || idle(plUrl)) return;
         const u = todo[cursor++];
         if (segCacheGet(u) || prefetchBusy.has(u)) continue;
         prefetchBusy.add(u);
         const ok = await fetchToCache(s, u);
         prefetchBusy.delete(u);
         if (!ok) failed.push(u);
-        // Pace the prefetch pool: unthrottled whole-title downloads can pull
-        // 10-20MB/s and starve the actual video stream on the same connection.
+        // Pace the prefetch pool: the CDN throttles per-connection (~1.4MB/s)
+        // but scales with parallel connections, so concurrency IS bandwidth.
         await new Promise((res) => setTimeout(res, 250));
       }
     };
     await Promise.all(Array.from({ length: PREFETCH_CONCURRENCY }, worker));
     // One retry pass over failures (covers short purge windows mid-prefetch).
     for (const u of failed) {
-      if (idle(plUrl)) break;
+      if (st.gen !== gen || idle(plUrl)) break;
       if (!segCacheGet(u) && !prefetchBusy.has(u)) await fetchToCache(s, u);
     }
-    st.wholeDone = true;
-    prefetchBusy.delete(`whole:${plUrl}`);
-    segCacheSweep();
+    if (st.gen === gen) {
+      st.wholeDone = true;
+      prefetchBusy.delete(busyKey);
+      segCacheSweep();
+    }
   })();
 }
 
@@ -295,7 +300,7 @@ function prefetchWindow(s: Session, plUrl: string, startIdx: number) {
 // Called when a media playlist is first served: seed playhead state and kick
 // prefetch (whole-title in 'whole' mode, opening window otherwise).
 function kickInitial(s: Session, plUrl: string) {
-  const st = plState.get(plUrl) ?? { s, lastAt: Date.now(), lastIdx: -1, wholeDone: false };
+  const st = plState.get(plUrl) ?? { s, lastAt: Date.now(), lastIdx: -1, wholeDone: false, gen: 0, kickedBucket: -1 };
   st.s = s;
   plState.set(plUrl, st);
   if (PREFETCH_MODE === 'whole') kickWhole(s, plUrl);
@@ -305,11 +310,18 @@ function kickInitial(s: Session, plUrl: string) {
 // Called on every served segment (cache hit or upstream): tracks playhead
 // progress and kicks the appropriate prefetch mode.
 function noteDemand(s: Session, plUrl: string, idx: number) {
-  const st = plState.get(plUrl) ?? { s, lastAt: 0, lastIdx: -1, wholeDone: false };
+  const st = plState.get(plUrl) ?? { s, lastAt: 0, lastIdx: -1, wholeDone: false, gen: 0, kickedBucket: -1 };
   st.s = s; st.lastAt = Date.now(); st.lastIdx = Math.max(st.lastIdx, idx);
   plState.set(plUrl, st);
-  if (PREFETCH_MODE === 'whole') kickWhole(s, plUrl);
-  else prefetchWindow(s, plUrl, idx + 1);
+  if (PREFETCH_MODE === 'whole') {
+    // Re-kick when the playhead jumps ~100 segments (resume/seek): the whole
+    // prefetcher must re-order ahead-of-playhead instead of grinding from 0.
+    const bucket = st.lastIdx >> 7;
+    if (bucket !== st.kickedBucket) {
+      st.kickedBucket = bucket;
+      if (!st.wholeDone) kickWhole(s, plUrl);
+    }
+  } else prefetchWindow(s, plUrl, idx + 1);
 }
 
 // Upstream failure log — segment/manifest proxy errors are otherwise silent,
@@ -905,5 +917,7 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   // cached. Fire-and-forget — playback never waits on this.
   void scanLiveSources({ ...session }, episodeId, type, true).catch(() => {});
 }));
+
+
 
 
