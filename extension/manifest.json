@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "NetMirror Session Capture",
+  "name": "NextMax Session Capture",
   "version": "1.1.0",
   "description": "Continuously captures net*.cc session cookies and keeps the local OMSS adapter session fresh.",
   "permissions": ["cookies", "alarms", "storage"],
@@ -12,6 +12,6 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Capture NetMirror session"
+    "default_title": "Capture NextMax session"
   }
 }

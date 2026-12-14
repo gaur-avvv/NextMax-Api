@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>NetMirror · Every film. One player.</title>
+<title>NextMax · Every film. One player.</title>
 <script>document.documentElement.classList.add('js');</script>
 <link rel="stylesheet" href="/player.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -383,7 +383,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
 <body>
 
 <nav>
-  <a class="wordmark" href="#top">NET<b>MIRROR</b></a>
+  <a class="wordmark" href="#top">NEXT<b>MAX</b></a>
   <ul>
     <li><a href="#rowMovies">Movies</a></li>
     <li><a href="#rowSeries">Series</a></li>
@@ -482,8 +482,8 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   <table class="api-table">
     <thead><tr><th>Method</th><th>Endpoint</th><th>Returns</th></tr></thead>
     <tbody>
-      <tr><td class="m get">GET</td><td><code>/v1/rails</code></td><td class="d">NetMirror catalogue bucketed into movies, series, kids and anime</td></tr>
-      <tr><td class="m get">GET</td><td><code>/v1/nm-search?q=panchayat</code></td><td class="d">Search the NetMirror catalogue directly — no TMDB</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/rails</code></td><td class="d">Catalogue bucketed into movies, series, kids and anime</td></tr>
+      <tr><td class="m get">GET</td><td><code>/v1/nm-search?q=panchayat</code></td><td class="d">Search the catalogue directly — no third-party metadata</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/sections?ott=pv|nf|lg|dp</code></td><td class="d">The storefront's own category rows (Prime, Netflix, Lionsgate, Disney+)</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/section-items?ids=…</code></td><td class="d">Enrich catalogue ids into playable cards (max 24)</td></tr>
       <tr><td class="m get">GET</td><td><code>/v1/browse?meta=1&amp;limit=90</code></td><td class="d">The site's homepage catalogue, title-enriched</td></tr>
@@ -527,7 +527,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
     <div><h4>Project</h4><a href="#faq">How it works</a><a href="#faq">FAQ</a><a href="#top">Back to top</a></div>
   </div>
   <div class="copy">
-    <span>© 2026 NetMirror adapter. Everything you see comes straight from the NetMirror catalogue.</span>
+    <span>© 2026 NextMax. Everything you see comes straight from the catalogue.</span>
     <span>For personal use. Take down requests honoured.</span>
   </div>
 </footer>
@@ -552,7 +552,7 @@ for (const id of ['stripA', 'stripB', 'bandA', 'bandB']) {
     el.appendChild(s);
   }
 }
-const NM = 'NETMIRROR';
+const NM = 'NEXTMAX';
 for (const ch of NM) {
   const b = document.createElement('span');
   b.style.height = 55 + ((ch.charCodeAt(0) * 37) % 45) + '%';
