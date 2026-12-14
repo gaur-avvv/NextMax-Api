@@ -7,6 +7,7 @@ import { config, TTL } from './config.js';
 import { tmdbCatalog, tmdbMatch, tmdbMeta, tmdbNetflix, tmdbSearch, tmdbTrending } from './tmdb.js';
 import { fetchSubtitleVtt } from './subs.js';
 import { verifyToken } from './token.js';
+import { liveVariants, fileToEpisode } from './proxy.js';
 import { get as liveGet, forClaims, latest as liveLatest, refreshSession } from './live.js';
 import { pickUA } from './uas.js';
 import type { Platform, Session } from './types.js';
@@ -392,6 +393,19 @@ api.get('/v1/debug/session', h(async (req, res) => {
     cookieNames: s.cookieJar.split(';').map((p) => p.trim().split('=')[0]),
     ua: s.userAgent,
   });
+}));
+
+api.get('/v1/debug/livevars', h(async (req, res) => {
+  const s = session(req);
+  if (!s) return noSession(res);
+  const ep = String(req.query.episode ?? '');
+  const out: Record<string, unknown> = { episodes: [...fileToEpisode.entries()].filter(([k]) => k.startsWith(`${s.id}:`)).map(([k, v]) => ({ fileId: k.split(':')[1], ...v })) };
+  if (ep) {
+    out.variants = [...liveVariants.entries()]
+      .filter(([k]) => k.startsWith(`${s.id}:${ep}:`))
+      .map(([k, v]) => ({ res: k.split(':').pop(), count: v.urls.length, urls: v.urls, ageMs: Date.now() - v.at }));
+  }
+  res.json(out);
 }));
 
 api.get('/v1/debug/raw', h(async (req, res) => {

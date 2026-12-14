@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
@@ -88,8 +89,8 @@ export function noteInToken(sessionId: string, fileId: string, episodeId: string
 // Verified-alive variant playlist URLs per (session, episodeId, res).
 // Segments on a dead copy can be fetched from an alternate gateway's copy —
 // same encode means same segment order, so a dead segment maps by index.
-const liveVariants = new Map<string, { urls: string[]; at: number }>();
-const fileToEpisode = new Map<string, { episodeId: string; type: 'm' | 't' }>();
+export const liveVariants = new Map<string, { urls: string[]; at: number }>();
+export const fileToEpisode = new Map<string, { episodeId: string; type: 'm' | 't' }>();
 function noteLiveVariants(
   sessionId: string, episodeId: string, type: 'm' | 't',
   vars: { fileId: string; res: string; url: string }[],
@@ -110,7 +111,7 @@ function noteLiveVariants(
 // same-position segment (copies share segment order, not filenames).
 const plCache = new Map<string, { segs: string[]; at: number }>();
 const segToPl = new Map<string, { pl: string; idx: number }>();
-function cacheMediaPlaylist(plUrl: string, body: string) {
+function cacheMediaPlaylist(plUrl: string, body: string, s?: Session) {
   if (body.includes('#EXT-X-STREAM-INF')) return; // master, not media
   const segs: string[] = [];
   for (const l of body.split('\n')) {
@@ -124,11 +125,89 @@ function cacheMediaPlaylist(plUrl: string, body: string) {
     if (segToPl.size > 20000) segToPl.delete(segToPl.keys().next().value!);
     segToPl.set(segs[i], { pl: plUrl, idx: i });
   }
+  if (s) prefetchSegments(s, segs);
+}
+
+// ---- segment disk cache + background prefetch ----
+// Upstream purges segments in ~90s windows several times per movie. Instead of
+// reacting when they die, prefetch upcoming segments to local disk ahead of
+// playback — by the time a purge window arrives, the next stretch of video is
+// already on this machine. Also makes replays instant.
+const LOG_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const SEG_DIR = join(LOG_DIR, 'segcache');
+const segKey = (url: string) => createHash('sha1').update(url).digest('hex');
+
+function segCacheGet(url: string): { file: string; ct: string; size: number } | null {
+  try {
+    const h = segKey(url);
+    const bin = join(SEG_DIR, `${h}.bin`);
+    const meta = join(SEG_DIR, `${h}.json`);
+    if (!existsSync(bin) || !existsSync(meta)) return null;
+    const m = JSON.parse(readFileSync(meta, 'utf8')) as { ct?: string };
+    return { file: bin, ct: m.ct ?? 'video/mp2t', size: statSync(bin).size };
+  } catch { return null; }
+}
+
+function segCacheSweep() {
+  try {
+    const files = readdirSync(SEG_DIR).filter((f) => f.endsWith('.bin'));
+    if (files.length < 4000) return;
+    const now = Date.now();
+    for (const f of files) {
+      const p = join(SEG_DIR, f);
+      try { if (now - statSync(p).mtimeMs > 12 * 3600_000) { unlinkSync(p); unlinkSync(p.replace(/\.bin$/, '.json')); } } catch {}
+    }
+  } catch {}
+}
+
+function segCachePut(url: string, stream: NodeJS.ReadableStream, ct: string): void {
+  try {
+    mkdirSync(SEG_DIR, { recursive: true });
+    const h = segKey(url);
+    const part = join(SEG_DIR, `${h}.part`);
+    const ws = createWriteStream(part);
+    stream.pipe(ws);
+    ws.on('finish', () => {
+      try {
+        writeFileSync(join(SEG_DIR, `${h}.json`), JSON.stringify({ ct, at: Date.now() }));
+        renameSync(part, join(SEG_DIR, `${h}.bin`));
+        if (Math.random() < 0.02) segCacheSweep();
+      } catch {}
+    });
+    ws.on('error', () => { try { unlinkSync(part); } catch {} });
+  } catch {}
+}
+
+const prefetching = new Set<string>();
+function prefetchSegments(s: Session, segs: string[]) {
+  const key = segs[0] ?? '';
+  if (!key || prefetching.has(key)) return;
+  prefetching.add(key);
+  void (async () => {
+    // Cap prefetch depth — ~300 segments ≈ over an hour of content, plenty to
+    // stay ahead of playback; later segments get cached on demand anyway.
+    const todo = segs.filter((u) => !segCacheGet(u)).slice(0, 300);
+    for (let pass = 0; pass < 2; pass++) {
+      for (const u of todo) {
+        if (segCacheGet(u)) continue;
+        try {
+          const r = await client.get(u, {
+            headers: upstreamHeaders(s, 'segment', undefined, new URL(u)),
+            responseType: 'stream',
+            timeout: 15000,
+          });
+          if (r.status === 200) segCachePut(u, r.data as NodeJS.ReadableStream, String(r.headers['content-type'] ?? 'video/mp2t'));
+          else (r.data as { destroy?: () => void })?.destroy?.();
+        } catch { /* skip — demand fetch will retry */ }
+        await new Promise((res) => setTimeout(res, 120));
+      }
+    }
+    prefetching.delete(key);
+  })();
 }
 
 // Upstream failure log — segment/manifest proxy errors are otherwise silent,
 // which makes mid-playback stalls impossible to diagnose after the fact.
-const LOG_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 function upstreamLog(kind: string, target: string, status: number, note = '') {
   try {
     mkdirSync(LOG_DIR, { recursive: true });
@@ -230,6 +309,21 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   // upstream rejects it as "File Has been Removed." Dead files are handled
   // by failoverManifest() re-scanning live sources instead.
 
+  // Serve from the local segment cache when the prefetcher already grabbed
+  // this file — instant, and immune to upstream purge windows.
+  if ((kind === 'segment' || kind === 'key') && !req.headers.range) {
+    const hit = segCacheGet(target);
+    if (hit) {
+      res.status(200);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', hit.ct);
+      res.setHeader('Content-Length', hit.size);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      createReadStream(hit.file).pipe(res);
+      return;
+    }
+  }
+
   const range = req.headers.range;
   const fetchUpstream = () => client.get(target, {
     headers: { ...upstreamHeaders(session!, kind, range, parsed), ...srtHeaders },
@@ -297,7 +391,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
       }
     }
 
-    cacheMediaPlaylist(target, body);
+    cacheMediaPlaylist(target, body, session);
     const out = rewriteManifest(
       body, target,
       `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`,
@@ -318,11 +412,17 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
     return res.end(vtt);
   }
 
-  res.setHeader('Content-Type', String(r.headers['content-type'] ?? 'application/octet-stream'));
+  const ct = String(r.headers['content-type'] ?? 'application/octet-stream');
+  res.setHeader('Content-Type', ct);
   if (r.headers['content-length']) res.setHeader('Content-Length', String(r.headers['content-length']));
   if (r.headers['content-encoding']) res.setHeader('Content-Encoding', String(r.headers['content-encoding']));
   res.setHeader('Cache-Control', kind === 'key' ? 'public, max-age=600' : 'public, max-age=86400');
 
+  // Tee full segment responses into the disk cache so prefetcher hits and
+  // replays are instant.
+  if ((kind === 'segment' || kind === 'key') && !range && r.status === 200) {
+    segCachePut(target, r.data as NodeJS.ReadableStream, ct);
+  }
   r.data.pipe(res);
   r.data.on('error', (e: Error) => {
     upstreamLog(kind, target, 0, `stream:${String(e?.message ?? e).slice(0, 80)}`);
