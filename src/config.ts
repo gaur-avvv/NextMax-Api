@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 function req(name: string): string {
   const v = process.env[name];
@@ -20,6 +22,19 @@ export const config = {
     ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   heartbeatMs: Number(process.env.HEARTBEAT_MS ?? 60_000),
 };
+
+// Segment disk cache — point SEG_CACHE_DIR at a big HDD (e.g. H:\NextMaxCache)
+// so whole films can be cached; the system drive only has ~12GB free.
+export const SEG_CACHE_DIR = resolve(process.env.SEG_CACHE_DIR ?? './data/segcache');
+mkdirSync(SEG_CACHE_DIR, { recursive: true });
+
+// 'window' = stay ~PREFETCH_WINDOW segments ahead of the playhead;
+// 'whole'  = download the entire title in the background once playback starts.
+export const PREFETCH_MODE = (process.env.PREFETCH_MODE ?? 'window') as 'window' | 'whole';
+export const PREFETCH_WINDOW = Number(process.env.PREFETCH_WINDOW ?? 150);
+export const PREFETCH_CONCURRENCY = Number(process.env.PREFETCH_CONCURRENCY ?? 3);
+export const CACHE_MAX_BYTES = Number(process.env.CACHE_MAX_BYTES ?? 200 * 1024 ** 3);
+export const PREFETCH_IDLE_MS = Number(process.env.PREFETCH_IDLE_MS ?? 90_000);
 
 export const TTL = {
   session: 60 * 30,

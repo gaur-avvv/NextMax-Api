@@ -24,6 +24,14 @@ const BUFFER_PRESETS = {
   normal: { maxBufferLength: 90, maxMaxBufferLength: 300, backBufferLength: 90,  maxBufferSize: 160 * 1024 * 1024 },
   high:   { maxBufferLength: 150, maxMaxBufferLength: 600, backBufferLength: 150, maxBufferSize: 320 * 1024 * 1024 },
 };
+// Seed ABR from the real radio (Network Information API) instead of a
+// constant — WiFi vs cellular can differ 50x. 500k is hls.js's default anyway.
+const seedEstimate = () => {
+  const dl = (navigator as any).connection?.downlink;
+  if (typeof dl === 'number' && dl > 0) return Math.min(Math.max(dl * 1e6 * 0.7, 300_000), 8_000_000);
+  return 800_000;
+};
+
 const bufferConfig = () => ({
   ...BUFFER_PRESETS[lsGet(LS.buffer, 'normal')] ?? BUFFER_PRESETS.normal,
   // Upstream CDNs purge segments in bursts that can last minutes; give hls.js
@@ -34,11 +42,17 @@ const bufferConfig = () => ({
   fragLoadingMaxRetryDelay: 8000,
   manifestLoadingMaxRetry: 8,
   levelLoadingMaxRetry: 8,
-  // Start conservatively (~480p estimate) so first frame lands fast on slow
-  // connections, then let ABR ramp up as real throughput is measured. Cap
-  // renditions to the player's pixel size — a phone screen never needs 1080p.
-  abrEwmaDefaultEstimate: 500000,
+  // Start at an estimate seeded from the actual connection, then let ABR ramp
+  // up as real throughput is measured. capLevelToPlayerSize is meaningless on
+  // 3x-DPR phones without ignoreDevicePixelRatio — a 400px-wide player still
+  // reports 1200 physical px and would pull 1080p it can't show.
+  startLevel: -1,
+  testBandwidth: true,
+  abrEwmaDefaultEstimate: seedEstimate(),
+  abrEwmaDefaultEstimateMax: 8_000_000,
   capLevelToPlayerSize: true,
+  ignoreDevicePixelRatio: true,
+  capLevelOnFPSDrop: true,
 });
 
 const trackLabel = (t) => t.label || t.language || t.id || 'Track';

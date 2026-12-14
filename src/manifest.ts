@@ -5,9 +5,11 @@ const URI_TAGS = new Set([
   '#EXT-X-I-FRAME-STREAM-INF', '#EXT-X-PART', '#EXT-X-PRELOAD-HINT',
 ]);
 
-const kindOf = (uri: string, tag?: string): ResourceKind =>
+const kindOf = (uri: string, tag?: string, line?: string): ResourceKind =>
   tag === '#EXT-X-KEY' || tag === '#EXT-X-SESSION-KEY' ? 'key'
+  : tag === '#EXT-X-PRELOAD-HINT' ? (/TYPE=KEY/i.test(line ?? uri) ? 'key' : 'segment')
   : tag === '#EXT-X-MAP' ? 'segment'
+  : tag === '#EXT-X-MEDIA' || tag === '#EXT-X-I-FRAME-STREAM-INF' ? 'manifest'
   : /\.m3u8(\?|$)/i.test(uri) ? 'manifest' : 'segment';
 
 function abs(uri: string, base: string): string {
@@ -32,7 +34,7 @@ export function rewriteManifest(
       out.push(
         URI_TAGS.has(tag) && /URI="/i.test(t)
           ? t.replace(/URI="([^"]*)"/i, (_m, u: string) =>
-              `URI="${build(base, abs(u, playlistUrl), token, kindOf(u, tag))}"`)
+              `URI="${build(base, abs(u, playlistUrl), token, kindOf(u, tag, t))}"`)
           : line,
       );
       continue;

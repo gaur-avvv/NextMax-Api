@@ -1,4 +1,5 @@
 import express from 'express';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { api } from './routes.js';
@@ -19,6 +20,21 @@ app.use((_req, res, next) => {
 app.options('*', (_req, res) => res.sendStatus(204));
 
 app.get('/health', (_req, res) => res.json({ name: 'netmirror-omss-adapter', version: '1.1.0' }));
+
+// Service-worker kill switch: the SW polls this no-store endpoint; when it
+// returns kill:true the worker unregisters itself and wipes all caches.
+// Trigger by setting SW_KILL=1 or creating an empty SW_KILL file at root.
+app.get('/__sw/kill', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const killFile = fileURLToPath(new URL('../SW_KILL', import.meta.url));
+  res.json({ kill: process.env.SW_KILL === '1' || existsSync(killFile) });
+});
+// sw.js itself must always revalidate — a stale worker script is how bad
+// deploys get stuck on phones.
+app.get('/sw.js', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.type('application/javascript').send(readFileSync(fileURLToPath(new URL('../site/sw.js', import.meta.url))));
+});
 app.use(express.static(fileURLToPath(new URL('../site', import.meta.url))));
 app.use('/testing', express.static(fileURLToPath(new URL('../testing', import.meta.url))));
 app.use(api);

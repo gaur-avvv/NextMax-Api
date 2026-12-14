@@ -701,7 +701,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   </div>
 </footer>
 
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');</script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });</script>
 <script type="module" src="/player.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);

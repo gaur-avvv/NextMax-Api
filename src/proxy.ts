@@ -3,7 +3,7 @@ import { appendFileSync, createReadStream, createWriteStream, existsSync, mkdirS
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { config } from './config.js';
+import { config, SEG_CACHE_DIR, PREFETCH_MODE, PREFETCH_WINDOW, PREFETCH_CONCURRENCY, CACHE_MAX_BYTES, PREFETCH_IDLE_MS } from './config.js';
 import { rewriteManifest } from './manifest.js';
 import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolvePlaylists, type PlaylistTrack } from './netmirror.js';
 import { gatewayCandidates, getGateway, saveGateway } from './store.js';
@@ -125,16 +125,17 @@ function cacheMediaPlaylist(plUrl: string, body: string, s?: Session) {
     if (segToPl.size > 20000) segToPl.delete(segToPl.keys().next().value!);
     segToPl.set(segs[i], { pl: plUrl, idx: i });
   }
-  if (s) prefetchSegments(s, plUrl, 0, 60);
+  if (s) kickInitial(s, plUrl);
 }
 
 // ---- segment disk cache + background prefetch ----
 // Upstream purges segments in ~90s windows several times per movie. Instead of
-// reacting when they die, prefetch upcoming segments to local disk ahead of
-// playback — by the time a purge window arrives, the next stretch of video is
-// already on this machine. Also makes replays instant.
+// reacting when they die, prefetch segments to local disk (SEG_CACHE_DIR —
+// point it at a big HDD) ahead of playback. 'window' mode stays ~150 segments
+// ahead; 'whole' mode downloads the entire title in the background so a cached
+// film is permanently immune to upstream purges and outages.
 const LOG_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
-const SEG_DIR = join(LOG_DIR, 'segcache');
+const SEG_DIR = SEG_CACHE_DIR;
 const segKey = (url: string) => createHash('sha1').update(url).digest('hex');
 
 function segCacheGet(url: string): { file: string; ct: string; size: number } | null {
@@ -148,20 +149,33 @@ function segCacheGet(url: string): { file: string; ct: string; size: number } | 
   } catch { return null; }
 }
 
+const cacheWriting = new Set<string>();
+function segDrop(h: string) {
+  try { unlinkSync(join(SEG_DIR, `${h}.bin`)); unlinkSync(join(SEG_DIR, `${h}.json`)); } catch {}
+}
+
+// Byte-ceiling LRU eviction: only runs on sweep (rare), evicts oldest .bin
+// files until under 80% of CACHE_MAX_BYTES. Age-based drop for >72h entries.
 function segCacheSweep() {
   try {
-    const files = readdirSync(SEG_DIR).filter((f) => f.endsWith('.bin'));
-    if (files.length < 8000) return;
+    const bins = readdirSync(SEG_DIR).filter((f) => f.endsWith('.bin'));
+    if (!bins.length) return;
+    const items = bins.map((f) => {
+      const p = join(SEG_DIR, f);
+      try { const st = statSync(p); return { f, p, s: st.size, m: st.mtimeMs }; } catch { return null; }
+    }).filter((x): x is NonNullable<typeof x> => !!x);
     const now = Date.now();
-    const drop = (f: string) => { try { unlinkSync(join(SEG_DIR, f)); unlinkSync(join(SEG_DIR, f.replace(/\.bin$/, '.json'))); } catch {} };
-    for (const f of files) {
-      try { if (now - statSync(join(SEG_DIR, f)).mtimeMs > 72 * 3600_000) drop(f); } catch {}
+    let total = 0;
+    for (const it of items) {
+      total += it.s;
+      if (now - it.m > 72 * 3600_000) { segDrop(it.f.replace(/\.bin$/, '')); total -= it.s; }
     }
-    // Still over cap after age sweep — evict oldest until under 6000.
-    const left = readdirSync(SEG_DIR).filter((f) => f.endsWith('.bin'));
-    if (left.length > 6000) {
-      left.sort((a, b) => statSync(join(SEG_DIR, a)).mtimeMs - statSync(join(SEG_DIR, b)).mtimeMs);
-      for (const f of left.slice(0, left.length - 6000)) drop(f);
+    if (total <= CACHE_MAX_BYTES) return;
+    items.sort((a, b) => a.m - b.m);
+    for (const it of items) {
+      if (total <= CACHE_MAX_BYTES * 0.8) break;
+      segDrop(it.f.replace(/\.bin$/, ''));
+      total -= it.s;
     }
   } catch {}
 }
@@ -170,52 +184,129 @@ function segCachePut(url: string, stream: NodeJS.ReadableStream, ct: string): vo
   try {
     mkdirSync(SEG_DIR, { recursive: true });
     const h = segKey(url);
+    if (cacheWriting.has(h) || existsSync(join(SEG_DIR, `${h}.bin`))) return;
+    cacheWriting.add(h);
     const part = join(SEG_DIR, `${h}.part`);
     const ws = createWriteStream(part);
     stream.pipe(ws);
     ws.on('finish', () => {
+      cacheWriting.delete(h);
       try {
         writeFileSync(join(SEG_DIR, `${h}.json`), JSON.stringify({ ct, at: Date.now() }));
         renameSync(part, join(SEG_DIR, `${h}.bin`));
         if (Math.random() < 0.02) segCacheSweep();
       } catch {}
     });
-    ws.on('error', () => { try { unlinkSync(part); } catch {} });
+    ws.on('error', () => { cacheWriting.delete(h); try { unlinkSync(part); } catch {} });
   } catch {}
 }
 
-const prefetching = new Set<string>();
+// Per-playlist prefetch state: playhead progress decides both the window
+// position and whether the viewer abandoned the title (idle -> abort).
 const prefetchBusy = new Set<string>();
-// Prefetch a sliding window AHEAD of the demanded position instead of the
-// whole playlist upfront — same purge protection, a fraction of the bandwidth,
-// and resume-friendly (no wasted download of segments before the start point).
-function prefetchSegments(s: Session, plUrl: string, startIdx: number, count: number) {
-  const key = `${plUrl}:${startIdx >> 4}`;
-  if (prefetching.has(key)) return;
+const plState = new Map<string, { s: Session; lastAt: number; lastIdx: number; wholeDone: boolean }>();
+const idle = (plUrl: string) => {
+  const st = plState.get(plUrl);
+  return !!st && Date.now() - st.lastAt > PREFETCH_IDLE_MS;
+};
+
+async function fetchToCache(s: Session, u: string): Promise<boolean> {
+  try {
+    const r = await client.get(u, {
+      headers: upstreamHeaders(s, 'segment', undefined, new URL(u)),
+      responseType: 'stream',
+      timeout: 15000,
+    });
+    if (r.status === 200) {
+      segCachePut(u, r.data as NodeJS.ReadableStream, String(r.headers['content-type'] ?? 'video/mp2t'));
+      return true;
+    }
+    (r.data as { destroy?: () => void })?.destroy?.();
+  } catch { /* skip — demand fetch will retry */ }
+  return false;
+}
+
+// 'whole' mode: download every uncached segment, ahead-of-playhead first so
+// demand fetches and prefetch almost never collide. Aborts if the playhead
+// stops advancing (viewer left / switched title).
+function kickWhole(s: Session, plUrl: string) {
+  const st = plState.get(plUrl);
   const entry = plCache.get(plUrl);
-  if (!entry) return;
-  prefetching.add(key);
+  if (!st || !entry || st.wholeDone || prefetchBusy.has(`whole:${plUrl}`)) return;
+  prefetchBusy.add(`whole:${plUrl}`);
   void (async () => {
-    const todo = entry.segs.slice(startIdx, startIdx + count).filter((u) => !segCacheGet(u) && !prefetchBusy.has(u));
-    for (let pass = 0; pass < 2; pass++) {
-      for (const u of todo) {
+    const n = entry.segs.length;
+    const order = entry.segs.map((_, i) => i)
+      .sort((a, b) => {
+        const da = a > st.lastIdx ? a - st.lastIdx : 1e6 + (st.lastIdx - a);
+        const db = b > st.lastIdx ? b - st.lastIdx : 1e6 + (st.lastIdx - b);
+        return da - db;
+      });
+    const todo = order.map((i) => entry.segs[i]).filter((u) => !segCacheGet(u));
+    const failed: string[] = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < todo.length) {
+        if (idle(plUrl)) return;
+        const u = todo[cursor++];
         if (segCacheGet(u) || prefetchBusy.has(u)) continue;
         prefetchBusy.add(u);
-        try {
-          const r = await client.get(u, {
-            headers: upstreamHeaders(s, 'segment', undefined, new URL(u)),
-            responseType: 'stream',
-            timeout: 15000,
-          });
-          if (r.status === 200) segCachePut(u, r.data as NodeJS.ReadableStream, String(r.headers['content-type'] ?? 'video/mp2t'));
-          else (r.data as { destroy?: () => void })?.destroy?.();
-        } catch { /* skip — demand fetch will retry */ }
+        const ok = await fetchToCache(s, u);
         prefetchBusy.delete(u);
-        await new Promise((res) => setTimeout(res, 150));
+        if (!ok) failed.push(u);
       }
+    };
+    await Promise.all(Array.from({ length: PREFETCH_CONCURRENCY }, worker));
+    // One retry pass over failures (covers short purge windows mid-prefetch).
+    for (const u of failed) {
+      if (idle(plUrl)) break;
+      if (!segCacheGet(u) && !prefetchBusy.has(u)) await fetchToCache(s, u);
     }
-    prefetching.delete(key);
+    st.wholeDone = true;
+    prefetchBusy.delete(`whole:${plUrl}`);
+    segCacheSweep();
   })();
+}
+
+// 'window' mode: keep ~PREFETCH_WINDOW segments ahead of the playhead.
+function prefetchWindow(s: Session, plUrl: string, startIdx: number) {
+  const key = `${plUrl}:${startIdx >> 4}`;
+  if (prefetchBusy.has(key)) return;
+  const entry = plCache.get(plUrl);
+  if (!entry) return;
+  prefetchBusy.add(key);
+  void (async () => {
+    const todo = entry.segs.slice(startIdx, startIdx + PREFETCH_WINDOW).filter((u) => !segCacheGet(u));
+    for (const u of todo) {
+      if (idle(plUrl)) break;
+      if (segCacheGet(u) || prefetchBusy.has(u)) continue;
+      prefetchBusy.add(u);
+      await fetchToCache(s, u);
+      prefetchBusy.delete(u);
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    prefetchBusy.delete(key);
+  })();
+}
+
+// Called when a media playlist is first served: seed playhead state and kick
+// prefetch (whole-title in 'whole' mode, opening window otherwise).
+function kickInitial(s: Session, plUrl: string) {
+  const st = plState.get(plUrl) ?? { s, lastAt: Date.now(), lastIdx: -1, wholeDone: false };
+  st.s = s;
+  plState.set(plUrl, st);
+  if (PREFETCH_MODE === 'whole') kickWhole(s, plUrl);
+  else prefetchWindow(s, plUrl, 0);
+}
+
+// Called on every served segment (cache hit or upstream): tracks playhead
+// progress and kicks the appropriate prefetch mode.
+function noteDemand(s: Session, plUrl: string, idx: number) {
+  const st = plState.get(plUrl) ?? { s, lastAt: 0, lastIdx: -1, wholeDone: false };
+  st.s = s; st.lastAt = Date.now(); st.lastIdx = Math.max(st.lastIdx, idx);
+  plState.set(plUrl, st);
+  if (PREFETCH_MODE === 'whole') kickWhole(s, plUrl);
+  else prefetchWindow(s, plUrl, idx + 1);
 }
 
 // Upstream failure log — segment/manifest proxy errors are otherwise silent,
@@ -334,7 +425,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
       // Advance the prefetch window even on cache hits, or it stalls while
       // playback runs entirely from disk.
       const info = segToPl.get(target);
-      if (info && session) prefetchSegments(session, info.pl, info.idx + 1, 150);
+      if (info && session) noteDemand(session, info.pl, info.idx);
       createReadStream(hit.file).pipe(res);
       return;
     }
@@ -438,9 +529,9 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   // replays are instant.
   if ((kind === 'segment' || kind === 'key') && !range && r.status === 200) {
     segCachePut(target, r.data as NodeJS.ReadableStream, ct);
-    // Keep the prefetch window ~150 segments ahead of the playhead.
+    // Keep the prefetch window ahead of the playhead.
     const info = segToPl.get(target);
-    if (info && session) prefetchSegments(session, info.pl, info.idx + 1, 150);
+    if (info && session) noteDemand(session, info.pl, info.idx);
   }
   r.data.pipe(res);
   r.data.on('error', (e: Error) => {
@@ -811,3 +902,5 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   // cached. Fire-and-forget — playback never waits on this.
   void scanLiveSources({ ...session }, episodeId, type, true).catch(() => {});
 }));
+
+
