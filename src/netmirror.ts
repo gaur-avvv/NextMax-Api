@@ -264,11 +264,7 @@ const isKidsG = (g: string) => /kids?|children|family|animation|cartoon/i.test(g
 // Aggregate the storefront sections into four browse rails. Enrichment is
 // postMeta-per-id (cached 30min upstream-side), capped so one cold lambda
 // stays inside the function timeout.
-export async function catalogueRails(s: Session): Promise<Rails> {
-  const key = `nm:rails:${s.origin}`;
-  const hit = await kv.get(key).catch(() => null);
-  if (hit) return JSON.parse(hit) as Rails;
-
+async function buildRails(s: Session): Promise<Rails> {
   const sections = await browseSections(s, 'pv');
   const ids = [...new Set(sections.flatMap((sec) => sec.ids))].slice(0, 160);
   const items: RailItem[] = [];
@@ -296,7 +292,37 @@ export async function catalogueRails(s: Session): Promise<Rails> {
     else rails.series.push(it);
   }
   for (const k of Object.keys(rails) as (keyof Rails)[]) rails[k] = rails[k].slice(0, 80);
-  if (items.length) await kv.set(key, JSON.stringify(rails), 600).catch(() => {});
+  return items.length ? rails : { movies: [], series: [], kids: [], anime: [] };
+}
+
+const RAILS_TTL = 6 * 3600;
+const RAILS_STALE_MS = 30 * 60_000;
+let railsRefreshing = false;
+
+// Stale-while-revalidate: the cold build scans ~160 post.php calls through a
+// 400ms-serialized upstream queue (~1-2min). Serving any cached copy instantly
+// and refreshing in the background is the only way the catalog stays usable —
+// a 10min TTL meant users regularly ate the full cold build.
+export async function catalogueRails(s: Session): Promise<Rails> {
+  const key = `nm:rails:${s.origin}`;
+  const hit = await kv.get(key).catch(() => null);
+  if (hit) {
+    try {
+      const env = JSON.parse(hit) as { at?: number; rails?: Rails } | Rails;
+      const rails = ('rails' in env && env.rails ? env.rails : env) as Rails;
+      const at = (env as { at?: number }).at ?? 0;
+      if (rails.movies?.length && Date.now() - at > RAILS_STALE_MS && !railsRefreshing) {
+        railsRefreshing = true;
+        void buildRails(s)
+          .then((r) => { if (r.movies.length) return kv.set(key, JSON.stringify({ at: Date.now(), rails: r }), RAILS_TTL); })
+          .catch(() => {})
+          .finally(() => { railsRefreshing = false; });
+      }
+      if (rails.movies?.length) return rails;
+    } catch { /* fall through to cold build */ }
+  }
+  const rails = await buildRails(s);
+  if (rails.movies.length) await kv.set(key, JSON.stringify({ at: Date.now(), rails }), RAILS_TTL).catch(() => {});
   return rails;
 }
 

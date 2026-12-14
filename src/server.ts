@@ -5,6 +5,8 @@ import { config } from './config.js';
 import { api } from './routes.js';
 import { proxy } from './proxy.js';
 import { ingest } from './ingest.js';
+import { catalogueRails } from './netmirror.js';
+import { latest as liveLatest } from './live.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -47,4 +49,14 @@ app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
 // platforms (Vercel) import `app` as the request handler instead.
 if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
   app.listen(config.port, () => console.log(`adapter on ${config.publicBase}`));
+
+  // Keep the catalogue rails warm: the cold build takes ~1-2min through the
+  // rate-limited upstream queue, so refresh it every 20min in the background
+  // and users always hit the stale-while-revalidate fast path.
+  const warmRails = () => {
+    const s = liveLatest();
+    if (s) catalogueRails(s).catch(() => {});
+  };
+  setTimeout(warmRails, 15_000);
+  setInterval(warmRails, 20 * 60_000);
 }
