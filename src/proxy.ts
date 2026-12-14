@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { rewriteManifest } from './manifest.js';
 import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolvePlaylists, type PlaylistTrack } from './netmirror.js';
@@ -73,6 +76,18 @@ function mergeMasters(masters: { rewritten: string }[]): string {
 }
 
 export const proxy = Router();
+
+// Upstream failure log — segment/manifest proxy errors are otherwise silent,
+// which makes mid-playback stalls impossible to diagnose after the fact.
+const LOG_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+function upstreamLog(kind: string, target: string, status: number, note = '') {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true });
+    const u = new URL(target);
+    appendFileSync(join(LOG_DIR, 'upstream.log'),
+      `${new Date().toISOString()} ${kind} ${status} ${u.hostname}${u.pathname}${u.search.slice(0, 120)}${note ? ` ${note}` : ''}\n`);
+  } catch {}
+}
 
 const h = (fn: (req: import('express').Request, res: import('express').Response) => Promise<unknown>) =>
   (req: import('express').Request, res: import('express').Response) => {
@@ -177,6 +192,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
 
     if (r.status === 403) {
       (r.data as { destroy?: () => void })?.destroy?.();
+      upstreamLog(kind, target, 403, 'after-refresh');
       res.setHeader('X-Adapter-Error', 'SessionExpired');
       return res.status(403).json({ error: 'session_expired' });
     }
@@ -184,6 +200,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
 
   if (r.status >= 400) {
     (r.data as { destroy?: () => void })?.destroy?.();
+    upstreamLog(kind, target, r.status);
     return res.status(r.status).json({ error: 'upstream', status: r.status });
   }
 
@@ -238,7 +255,10 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   res.setHeader('Cache-Control', kind === 'key' ? 'public, max-age=600' : 'public, max-age=86400');
 
   r.data.pipe(res);
-  r.data.on('error', () => res.destroy());
+  r.data.on('error', (e) => {
+    upstreamLog(kind, target, 0, `stream:${String(e?.message ?? e).slice(0, 80)}`);
+    res.destroy();
+  });
 }));
 
 // Lazy master-manifest route: performs the play handshake, then serves the rewritten manifest.
