@@ -6,7 +6,7 @@ const PERIOD_MIN = 5;
 async function cfg() {
   const s = await chrome.storage.local.get(['adapterBase', 'sid']);
   return {
-    base: (s.adapterBase || 'http://localhost:3000').replace(/\/$/, ''),
+    base: normBase(s.adapterBase || 'https://nm.nextmax.me'),
     sid: s.sid || undefined,
   };
 }

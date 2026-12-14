@@ -51,9 +51,18 @@ async function capFindJar() {
   };
 }
 
+// Fix common adapter-base typos (hptps://, missing scheme) before fetching.
+function normBase(b) {
+  let s = String(b || '').trim().replace(/\/+$/, '');
+  s = s.replace(/^hptps:/i, 'https:').replace(/^htps:/i, 'https:').replace(/^ttps:/i, 'https:');
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+  return s;
+}
+
 // sid, when provided, makes the adapter rotate the jar in place so tokens the
 // player already holds keep working.
 async function captureSession(base, sid) {
+  base = normBase(base);
   const found = await capFindJar();
   if (!found) {
     const d = capFindJar.diag || {};
@@ -71,7 +80,7 @@ async function captureSession(base, sid) {
     };
   }
 
-  const r = await fetch(`${base.replace(/\/$/, '')}/v1/session/ingest`, {
+  const r = await fetch(`${base}/v1/session/ingest`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

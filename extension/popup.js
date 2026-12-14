@@ -4,7 +4,7 @@ const statusEl = document.getElementById('status');
 const linkEl = document.getElementById('link');
 const btn = document.getElementById('go');
 
-baseEl.value = localStorage.getItem('adapterBase') || 'http://localhost:3000';
+baseEl.value = normBase(localStorage.getItem('adapterBase') || 'https://nm.nextmax.me');
 baseEl.oninput = () => {
   localStorage.setItem('adapterBase', baseEl.value);
   chrome.storage.local.set({ adapterBase: baseEl.value });
