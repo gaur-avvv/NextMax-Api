@@ -415,7 +415,7 @@ api.get('/v1/debug/play/:id', h(async (req, res) => {
   if (manifestUrl) {
     const { client } = await import('./netmirror.js');
     const pr = await client.get(manifestUrl, {
-      headers: { 'User-Agent': pickUA(), 'Referer': `${s.origin}/home`, 'Cookie': s.cookieJar, 'Accept-Encoding': 'identity' },
+      headers: { 'User-Agent': s.userAgent || pickUA(), 'Referer': `${s.origin}/home`, 'Cookie': s.cookieJar, 'Accept-Encoding': 'identity' },
       responseType: 'text',
     });
     playlist = { status: pr.status, body: String(pr.data ?? '').slice(0, 4000) };
@@ -426,7 +426,7 @@ api.get('/v1/debug/play/:id', h(async (req, res) => {
     const u = await resolveStreamManifest(s, gateway, req.params.id, inToken);
     if (u) {
       const mr = await client.get(u, {
-        headers: { 'User-Agent': pickUA(), 'Referer': `${gateway}/`, 'Origin': gateway, 'Cookie': s.cookieJar, 'Accept-Encoding': 'identity' },
+        headers: { 'User-Agent': s.userAgent || pickUA(), 'Referer': `${gateway}/`, 'Origin': gateway, 'Cookie': s.cookieJar, 'Accept-Encoding': 'identity' },
         responseType: 'text',
       });
       m3u8 = { url: u, status: mr.status, body: String(mr.data ?? '').slice(0, 2000) };

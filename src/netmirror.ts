@@ -70,7 +70,9 @@ async function cached<T>(key: string, ttl: number, fn: () => Promise<T | null>):
 
 function headers(s: Session, extra: Record<string, string> = {}): Record<string, string> {
   return {
-    'User-Agent': pickUA(),
+    // Sticky UA: the session owner's real browser UA. Rotating UAs per request
+    // looks like a bot to the CDN and gets segment fetches dropped mid-play.
+    'User-Agent': s.userAgent || pickUA(),
     'Referer': `${s.origin}/home`,
     'Origin': s.origin,
     'Cookie': s.cookieJar,

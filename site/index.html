@@ -607,6 +607,7 @@ function bindPlayer() {
   player.addEventListener('error', onPlayerError);
   player.addEventListener('playing', () => {
     if (statusEl.textContent.startsWith('Loading stream')) status('Playing', 'ok');
+    clearTimeout(_errRecoverT); _errRecoverT = null;
     // Dismiss any stale error dialog — playback recovered, so it's obsolete.
     document.querySelector('.media-dialog-close')?.click();
   });
@@ -666,8 +667,23 @@ function onTimeUpdate() {
   if (cue) { subOverlay.textContent = cue.text; subOverlay.style.display = 'block'; }
   else subOverlay.style.display = 'none';
 }
+let _errRecoverT = null;
 function onPlayerError(e) {
   status(`Player error: ${e?.message ?? 'media download failed'}`, 'err');
+  // Auto-recover: CDN stalls are often transient — reload the same stream
+  // once and resume near where it stopped. Rate-limited to one attempt per
+  // 30s so a genuinely dead stream doesn't loop.
+  if (_errRecoverT || !player || player.currentTime < 5) return;
+  if (Date.now() - (window._lastRecover || 0) < 30000) return;
+  _errRecoverT = setTimeout(() => {
+    _errRecoverT = null;
+    const url = window._lastSrc;
+    if (!url || !player) return;
+    window._lastRecover = Date.now();
+    _pendingSeek = Math.max(0, player.currentTime - 8);
+    status('Reconnecting…');
+    window.dispatchEvent(new CustomEvent('nm:set-source', { detail: url }));
+  }, 4000);
 }
 
 function teardown() {
@@ -701,6 +717,8 @@ function stopPlayKick() {
 let _pendingSeek = 0;
 function play(url) {
   status('Loading stream…');
+  window._lastSrc = url;
+  clearTimeout(_errRecoverT); _errRecoverT = null;
   document.querySelector('.media-dialog-close')?.click();
   const seekTo = _pendingSeek;
   _pendingSeek = 0;

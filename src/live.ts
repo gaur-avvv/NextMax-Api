@@ -90,7 +90,7 @@ export async function refreshSession(s: Session): Promise<Session> {
       'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
       'X-Requested-With': 'XMLHttpRequest',
       'Referer': `${s.origin}/home`,
-      'User-Agent': pickUA(),
+      'User-Agent': s.userAgent || pickUA(),
       'Cookie': s.cookieJar,
     },
     // Site JS posts {hash: t_hash} to rotate; r=n kept as fallback param.

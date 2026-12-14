@@ -91,7 +91,7 @@ function upstreamHeaders(s: Session, kind: ResourceKind, range?: string, target?
   // /pv/hls/* requires Referer of the pv player page and rejects Origin.
   const isPv = !!target && target.pathname.startsWith('/pv/');
   return {
-    'User-Agent': pickUA(),
+    'User-Agent': s.userAgent || pickUA(),
     'Referer': isPv ? `${target!.origin}/pv/player.php` : `${s.gateway}/`,
     ...(isPv ? {} : { 'Origin': s.gateway }),
     // Cookie jar only ever goes to net*.cc — CDN hosts get the `in` token in the URL.
