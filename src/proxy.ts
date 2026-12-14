@@ -347,6 +347,61 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   if (!masters.length) {
     return res.status(502).json({ error: 'manifest_not_found' });
   }
+
+  // Upstream purges media files but leaves master playlists behind, so a
+  // title can look alive while every rendition 404s ("File Has been
+  // Removed."). Preflight each variant playlist and drop dead ones — if
+  // nothing survives, fail fast instead of letting hls.js stall for a minute.
+  const alive = new Map<string, Promise<boolean>>();
+  const variantAlive = (raw: string, base: string): Promise<boolean> => {
+    const abs = new URL(raw, base).href;
+    let p = alive.get(abs);
+    if (!p) {
+      const probe = () => client.get(abs, {
+        headers: upstreamHeaders(session, 'manifest', undefined, new URL(abs)),
+        responseType: 'text',
+        timeout: 8000,
+      }).then((r) => {
+        const body = String(r.data ?? '');
+        // Edge nodes disagree on dead files — one 200 isn't proof. Require a
+        // real media playlist and retry once before believing it.
+        const ok = r.status === 200 && body.includes('#EXTM3U')
+          && (body.includes('#EXTINF') || body.includes('#EXT-X-TARGETDURATION'));
+        upstreamLog('preflight', abs, r.status, ok ? '' : `dead:${body.slice(0, 60).replace(/\n/g, ' ')}`);
+        return ok;
+      }).catch((e) => { upstreamLog('preflight', abs, 0, `err:${String(e?.message ?? e).slice(0, 60)}`); return false; });
+      p = probe().then(async (ok) => ok ? true : probe());
+      alive.set(abs, p);
+    }
+    return p;
+  };
+
+  let keptVariants = 0;
+  masters = await Promise.all(masters.map(async (m) => {
+    const lines = m.body.split('\n');
+    const out: string[] = [];
+    let kept = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (l.startsWith('#EXT-X-STREAM-INF')) {
+        let j = i + 1;
+        while (j < lines.length && lines[j].trimStart().startsWith('#')) j++;
+        const uri = lines[j]?.trim();
+        if (uri && !uri.startsWith('#')) {
+          if (await variantAlive(uri, m.url)) { kept++; out.push(l); continue; }
+          i = j; // skip URI line + variant-specific tags
+          continue;
+        }
+      }
+      out.push(l);
+    }
+    keptVariants += kept;
+    return { ...m, body: out.join('\n') };
+  }));
+  if (!keptVariants) {
+    return res.status(502).json({ error: 'content_removed' });
+  }
+
   await saveGateway(session, session.gateway);
 
   const proxyBase = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
