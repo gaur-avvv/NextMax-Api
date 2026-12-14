@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NextMax · Every film. One player.</title>
 <script>document.documentElement.classList.add('js');</script>
+<link rel="preload" href="/player.js" as="script">
+<link rel="preload" href="/player.css" as="style">
 <link rel="stylesheet" href="/player.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -699,6 +701,7 @@ footer { padding: 80px clamp(20px, 4vw, 56px) 40px; background: var(--bg); }
   </div>
 </footer>
 
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');</script>
 <script type="module" src="/player.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);

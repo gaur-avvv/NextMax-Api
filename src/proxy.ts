@@ -151,11 +151,17 @@ function segCacheGet(url: string): { file: string; ct: string; size: number } | 
 function segCacheSweep() {
   try {
     const files = readdirSync(SEG_DIR).filter((f) => f.endsWith('.bin'));
-    if (files.length < 4000) return;
+    if (files.length < 8000) return;
     const now = Date.now();
+    const drop = (f: string) => { try { unlinkSync(join(SEG_DIR, f)); unlinkSync(join(SEG_DIR, f.replace(/\.bin$/, '.json'))); } catch {} };
     for (const f of files) {
-      const p = join(SEG_DIR, f);
-      try { if (now - statSync(p).mtimeMs > 12 * 3600_000) { unlinkSync(p); unlinkSync(p.replace(/\.bin$/, '.json')); } } catch {}
+      try { if (now - statSync(join(SEG_DIR, f)).mtimeMs > 72 * 3600_000) drop(f); } catch {}
+    }
+    // Still over cap after age sweep — evict oldest until under 6000.
+    const left = readdirSync(SEG_DIR).filter((f) => f.endsWith('.bin'));
+    if (left.length > 6000) {
+      left.sort((a, b) => statSync(join(SEG_DIR, a)).mtimeMs - statSync(join(SEG_DIR, b)).mtimeMs);
+      for (const f of left.slice(0, left.length - 6000)) drop(f);
     }
   } catch {}
 }

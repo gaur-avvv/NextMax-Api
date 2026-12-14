@@ -34,6 +34,11 @@ const bufferConfig = () => ({
   fragLoadingMaxRetryDelay: 8000,
   manifestLoadingMaxRetry: 8,
   levelLoadingMaxRetry: 8,
+  // Start conservatively (~480p estimate) so first frame lands fast on slow
+  // connections, then let ABR ramp up as real throughput is measured. Cap
+  // renditions to the player's pixel size — a phone screen never needs 1080p.
+  abrEwmaDefaultEstimate: 500000,
+  capLevelToPlayerSize: true,
 });
 
 const trackLabel = (t) => t.label || t.language || t.id || 'Track';
