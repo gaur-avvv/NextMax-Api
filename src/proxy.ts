@@ -85,16 +85,6 @@ export function noteInToken(sessionId: string, fileId: string, episodeId: string
   inTokens.set(`${sessionId}:${fileId}`, { token, episodeId, type, at: Date.now() });
 }
 
-async function freshInToken(s: Session, fileId: string): Promise<string | null> {
-  const e = inTokens.get(`${s.id}:${fileId}`);
-  if (!e) return null;
-  if (Date.now() - e.at > 10 * 60_000) {
-    const t = await mintInToken(s, e.episodeId, e.type).catch(() => null);
-    if (t) { e.token = t; e.at = Date.now(); }
-  }
-  return e.token;
-}
-
 // Upstream failure log — segment/manifest proxy errors are otherwise silent,
 // which makes mid-playback stalls impossible to diagnose after the fact.
 const LOG_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -194,17 +184,10 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   const srtHeaders = isSrt ? { 'Accept-Encoding': 'identity' } : {};
   const wantsText = kind === 'manifest' || isSrt;
 
-  // Stale `in=` tokens 404 after a session rotation — swap in a fresh one.
-  if (kind === 'manifest') {
-    const fileId = /\/files\/([^/]+)\//.exec(parsed.pathname)?.[1];
-    if (fileId && parsed.searchParams.has('in')) {
-      const fresh = await freshInToken(session, fileId);
-      if (fresh) {
-        parsed.searchParams.set('in', fresh);
-        target = parsed.href;
-      }
-    }
-  }
+  // NOTE: no `in=` token rewriting here. playlist.php issues correctly
+  // formatted tokens; mintInToken's output lacks the `::p::` suffix and
+  // upstream rejects it as "File Has been Removed." Dead files are handled
+  // by failoverManifest() re-scanning live sources instead.
 
   const range = req.headers.range;
   const fetchUpstream = () => client.get(target, {
@@ -239,6 +222,7 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
 
   if (r.status >= 400) {
     (r.data as { destroy?: () => void })?.destroy?.();
+    if (kind === 'manifest' && await failoverManifest(req, res, session, parsed)) return;
     upstreamLog(kind, target, r.status);
     return res.status(r.status).json({ error: 'upstream', status: r.status });
   }
@@ -264,6 +248,8 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
       });
       body = rr.status === 200 ? String(rr.data ?? '') : '';
       if (rr.status >= 400 || !body.includes('#EXTM3U')) {
+        if (await failoverManifest(req, res, session, parsed)) return;
+        upstreamLog(kind, target, rr.status || 200, 'bad_manifest');
         return res.status(502).json({ error: 'bad_manifest', head: body.slice(0, 200) });
       }
     }
@@ -300,42 +286,33 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   });
 }));
 
-// Lazy master-manifest route: performs the play handshake, then serves the rewritten manifest.
-proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
-  const claims = verifyToken(req.params.token);
-  const session = claims ? forClaims(claims) : undefined;
-  if (!session) return res.status(401).json({ error: 'session_expired' });
+// Scan every known gateway for a title's file copies, preflight each variant
+// playlist, and return the surviving masters. Upstream purges media files but
+// leaves master playlists behind, and each gateway serves its own copy —
+// copies die independently, so we fall through until renditions that actually
+// exist right now are found.
+async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't') {
+  const empty = { masters: [] as { url: string; body: string; label?: string }[], tracks: [] as PlaylistTrack[], sawMasters: false };
+  const token = await mintInToken(s, episodeId, type).catch(() => null);
+  if (!token) return empty;
+  noteInToken(s.id, episodeId, episodeId, type, token);
 
-  // Accept optional .m3u8 suffix (strict players require the extension).
-  const episodeId = req.params.episodeId.replace(/\.m3u8$/i, '');
-  const type: 'm' | 't' = req.query.type === 'm' ? 'm' : 't';
-  const token = await mintInToken(session, episodeId, type);
-  if (!token) return res.status(502).json({ error: 'handshake_failed' });
-  // CDN paths key off the same id as the episode id; remember the fresh `in`
-  // token so the proxy can swap it into playlist URLs after t_hash rotates.
-  noteInToken(session.id, episodeId, episodeId, type, token);
-
-  const gateway = await discoverGateway(session, episodeId, token);
+  const gateway = await discoverGateway(s, episodeId, token).catch(() => null);
   const gateways = [...new Set([
     gateway,
-    await getGateway(session),
-    session.gateway,
+    await getGateway(s),
+    s.gateway,
     ...KNOWN_GATEWAYS,
     ...(await gatewayCandidates()),
-  ])].filter((g) => g && g !== session.origin);
+  ])].filter((g): g is string => !!g && g !== s.origin);
 
-  // Upstream purges media files but leaves master playlists behind, so a
-  // title can look alive while every rendition 404s ("File Has been
-  // Removed."). Each gateway serves its own file copy — when one copy is
-  // dead, fall through to the next gateway and merge whatever variants
-  // survive, so playback keeps working off alternate sources.
   const alive = new Map<string, Promise<boolean>>();
   const variantAlive = (raw: string, base: string): Promise<boolean> => {
     const abs = new URL(raw, base).href;
     let p = alive.get(abs);
     if (!p) {
       const probe = () => client.get(abs, {
-        headers: upstreamHeaders(session, 'manifest', undefined, new URL(abs)),
+        headers: upstreamHeaders(s, 'manifest', undefined, new URL(abs)),
         responseType: 'text',
         timeout: 8000,
       }).then((r) => {
@@ -383,19 +360,16 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
     return { kept, keptVariants };
   };
 
-  // Each playlist.php source is a separate quality master (Full HD / Mid HD /
-  // Low HD). Fetch them all and merge into one master so players get every
-  // rendition in the quality selector.
   const masters: { url: string; body: string; label?: string }[] = [];
   let playlistTracks: PlaylistTrack[] = [];
-  let sawMasters = false, totalKept = 0;
+  let sawMasters = false, totalKept = 0, goodGw = '';
   for (const gw of gateways) {
-    session.gateway = gw;
-    const pls = await resolvePlaylists(session, gw, episodeId, token);
+    s.gateway = gw;
+    const pls = await resolvePlaylists(s, gw, episodeId, token);
     if (!pls.length) continue;
     const fetched = await Promise.all(pls.map(async (pl) => {
       const rr = await client.get(pl.url, {
-        headers: upstreamHeaders(session, 'manifest', undefined, new URL(pl.url)),
+        headers: upstreamHeaders(s, 'manifest', undefined, new URL(pl.url)),
       });
       if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
       const body = String(rr.data ?? '');
@@ -411,17 +385,70 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
     }
     masters.push(...kept);
     totalKept += keptVariants;
+    goodGw = gw;
     if (!playlistTracks.length) playlistTracks = pls[0].tracks;
     // A full ladder (3+ renditions) from one gateway is enough — extra
     // gateways only add preflight latency. Keep scanning only while the
     // merged result is thin.
     if (totalKept >= 3) break;
   }
+  if (goodGw) s.gateway = goodGw;
+  return { masters, tracks: playlistTracks, sawMasters };
+}
+
+// Request-time failover: a variant playlist can die minutes after the master
+// was built (files are purged constantly upstream). When a manifest fetch
+// fails, re-scan all sources and 302 to a rendition verified alive right now.
+async function failoverManifest(
+  req: import('express').Request, res: import('express').Response,
+  s: Session, parsed: URL,
+): Promise<boolean> {
+  if (req.query.ff) return false; // already failed over once
+  const fileId = /\/files\/([^/]+)\//.exec(parsed.pathname)?.[1];
+  const e = fileId ? inTokens.get(`${s.id}:${fileId}`) : undefined;
+  if (!e) return false;
+
+  const live = await scanLiveSources(s, e.episodeId, e.type);
+  if (!live.masters.length) return false;
+
+  // Prefer the same resolution the player asked for (path carries /720p/ etc).
+  const want = /\/(\d+)p\//.exec(parsed.pathname)?.[1];
+  let pick: string | null = null;
+  for (const m of live.masters) {
+    const lines = m.body.split('\n');
+    for (let i = 0; i < lines.length && !pick; i++) {
+      if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+      let j = i + 1;
+      while (j < lines.length && lines[j].trimStart().startsWith('#')) j++;
+      const uri = lines[j]?.trim();
+      if (!uri || uri.startsWith('#')) continue;
+      const u = new URL(uri, m.url);
+      if (!want || u.pathname.includes(`/${want}p/`)) pick = u.href;
+    }
+    if (pick) break;
+  }
+  if (!pick) return false;
+
+  const np = new URL(pick);
+  upstreamLog('failover', parsed.href, 0, `-> ${np.hostname}${np.pathname.slice(0, 60)}`);
+  const base = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
+  res.redirect(302, `${base}/manifest/${Buffer.from(pick, 'utf8').toString('base64url')}?token=${encodeURIComponent(mintToken(s.id, s))}&ff=1`);
+  return true;
+}
+
+// Lazy master-manifest route: performs the play handshake, then serves the rewritten manifest.
+proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
+  const claims = verifyToken(req.params.token);
+  const session = claims ? forClaims(claims) : undefined;
+  if (!session) return res.status(401).json({ error: 'session_expired' });
+
+  // Accept optional .m3u8 suffix (strict players require the extension).
+  const episodeId = req.params.episodeId.replace(/\.m3u8$/i, '');
+  const type: 'm' | 't' = req.query.type === 'm' ? 'm' : 't';
+  const { masters, tracks: playlistTracks, sawMasters } = await scanLiveSources(session, episodeId, type);
   if (!masters.length) {
     return res.status(502).json({ error: sawMasters ? 'content_removed' : 'manifest_not_found' });
   }
-
-  await saveGateway(session, session.gateway);
 
   const proxyBase = `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`;
   const sessToken = mintToken(session.id, session);
