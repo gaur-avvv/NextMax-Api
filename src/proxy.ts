@@ -753,7 +753,9 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
         if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
         const body = repairManifestBody(String(rr.data ?? ''));
         if (!body.includes('#EXTM3U')) return null;
-        if (!isDefaultMaster(body, episodeId) || attempt === 3) {
+        const dflt = isDefaultMaster(body, episodeId);
+        if (!dflt || attempt === 3) {
+          if (dflt) upstreamLog('flavor', `${episodeId} ${pl.url.slice(0, 90)}`, 0, 'default-master');
           return { url: pl.url, body, label: pl.label };
         }
         await new Promise((r) => setTimeout(r, 400 + Math.random() * 500));
@@ -794,7 +796,7 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
         ({ kept, keptVariants } = await filterDead(ok));
       }
       if (!kept.length) {
-        upstreamLog('stream', gw, 0, 'all-variants-dead');
+        upstreamLog('stream', `${gw}/${episodeId}`, 0, 'all-variants-dead');
         continue; // this gateway's file copy is gone — try the next one
       }
       masters.push(...kept);
@@ -999,6 +1001,46 @@ async function failoverSegment(
 // valid 24h and dead renditions are still handled by request-time failover.
 const streamCache = new Map<string, { body: string; at: number }>();
 
+// Upstream's playlist.php flips between bound tokens (::dp → correct file
+// ids) and degraded ones (::FKp → default master with foreign/sprite
+// variants) in windows lasting minutes. A failed scan therefore schedules
+// background retries; when a bound window opens, the merged master is built
+// and cached so the viewer's next attempt succeeds without waiting.
+const streamRetries = new Map<string, NodeJS.Timeout>();
+const RETRY_DELAYS = [45_000, 90_000, 180_000];
+
+function scheduleStreamRetry(
+  ck: string, session: Session, episodeId: string, type: 'm' | 't',
+  proxyBase: string,
+) {
+  if (streamRetries.has(ck)) return;
+  const attempt = (i: number) => {
+    if (i >= RETRY_DELAYS.length) { streamRetries.delete(ck); return; }
+    streamRetries.set(ck, setTimeout(() => {
+      void (async () => {
+        try {
+          const { masters, tracks } = await scanLiveSources({ ...session }, episodeId, type);
+          if (masters.length) {
+            const sessToken = mintToken(session.id, session);
+            const merged = mergeMasters(masters.map((m) => ({
+              ...m,
+              rewritten: rewriteManifest(m.body, m.url, proxyBase, sessToken),
+            })));
+            const out = injectSubtitles(merged, tracks, session.gateway, proxyBase, sessToken);
+            if (streamCache.size > 100) streamCache.delete(streamCache.keys().next().value!);
+            streamCache.set(ck, { body: out, at: Date.now() });
+            upstreamLog('stream', `${episodeId}`, 200, `retry-${i}-ok`);
+            streamRetries.delete(ck);
+            return;
+          }
+        } catch { /* keep retrying */ }
+        attempt(i + 1);
+      })();
+    }, RETRY_DELAYS[i]));
+  };
+  attempt(0);
+}
+
 // Lazy master-manifest route: performs the play handshake, then serves the rewritten manifest.
 proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
   const claims = verifyToken(req.params.token);
@@ -1020,6 +1062,10 @@ proxy.get('/v1/stream/:token/:episodeId', h(async (req, res) => {
 
   const { masters, tracks: playlistTracks, sawMasters } = await scanLiveSources(session, episodeId, type);
   if (!masters.length) {
+    scheduleStreamRetry(
+      ck, session, episodeId, type,
+      `${req.protocol}://${req.get('host')}/v1/proxy/netmirror`,
+    );
     return res.status(502).json({ error: sawMasters ? 'content_removed' : 'manifest_not_found' });
   }
 
