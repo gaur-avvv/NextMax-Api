@@ -4,6 +4,10 @@ A TypeScript/Express adapter that resolves movie and TV titles to proxied HLS st
 
 Streams are sourced from the NetMirror catalogue (`net*.cc` gateways) using a session captured by a companion browser extension. All playback goes through the adapter's proxy, which rewrites manifests and transcodes subtitles on the fly.
 
+<img width="1864" height="1030" alt="image" src="https://github.com/user-attachments/assets/e4e022d7-606f-4680-86e4-d21d8d8ad75f" />
+<img width="1864" height="1027" alt="image" src="https://github.com/user-attachments/assets/0e5e37c4-b1ad-45dc-82bd-d03192f12ea0" />
+
+
 ## Features
 
 - **TMDB-complete API** — search, trending, Netflix catalog (films + series), movies, seasons/episodes, direct play URLs
