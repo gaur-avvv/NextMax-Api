@@ -134,10 +134,10 @@ async function homeHtml(s: Session): Promise<string> {
   })) ?? '';
 }
 
-// Mirror gateways verified to serve the same app (net77.cc responded like
-// net89.cc). Used as extra candidates when the discovered one is unhealthy
-// or rate-limited.
-export const KNOWN_GATEWAYS = ['https://net77.cc'];
+// Mirror gateways verified to serve the same app. net77.cc was removed — it
+// now resolves but returns empty bodies for every endpoint, and its DNS
+// flaps were killing whole scans before per-gateway isolation existed.
+export const KNOWN_GATEWAYS: string[] = [];
 
 export async function discoverGateway(s: Session, episodeId: string, inToken: string): Promise<string> {
   const html = await homeHtml(s);

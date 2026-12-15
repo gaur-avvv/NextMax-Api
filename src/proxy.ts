@@ -598,6 +598,38 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
   });
 }));
 
+// Dead-DNS memory: a hostname that fails lookup won't recover in seconds —
+// cache the verdict so one stale gateway can't stall every scan.
+const dnsDead = new Map<string, number>();
+const DNS_TTL = 45 * 60_000;
+const hostResolves = async (host: string): Promise<boolean> => {
+  const until = dnsDead.get(host);
+  if (until && until > Date.now()) return false;
+  try {
+    const { lookup } = await import('node:dns/promises');
+    await lookup(host);
+    return true;
+  } catch {
+    dnsDead.set(host, Date.now() + DNS_TTL);
+    upstreamLog('stream', host, 0, 'dns-dead');
+    return false;
+  }
+};
+const isDnsErr = (e: unknown) =>
+  ['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH'].includes(String((e as { code?: string })?.code ?? ''));
+
+// Upstream's /hls/ generator flips between two master flavors per request:
+// bound tokens get variants for the requested file; unbound/ unlucky draws
+// get the DEFAULT master — audio still points at the real file but every
+// variant points at an unrelated file id (files/220884) serving sprite
+// playlists. Detect that shape so fetchPls can retry for the good flavor.
+const isDefaultMaster = (body: string, episodeId: string): boolean => {
+  if (!body.includes('#EXT-X-STREAM-INF')) return false;
+  if (!new RegExp(`/files/${episodeId}/a/`).test(body)) return false;
+  const varIds = [...body.matchAll(/\/files\/(\d+)\/\d+p\//g)].map((m) => m[1]);
+  return varIds.length > 0 && varIds.every((id) => id !== episodeId);
+};
+
 // Scan every known gateway for a title's file copies, preflight each variant
 // playlist, and return the surviving masters. Upstream purges media files but
 // leaves master playlists behind, and each gateway serves its own copy —
@@ -710,54 +742,74 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
   const fetchPls = async (pls: { url: string; body?: string; label?: string; tracks?: PlaylistTrack[]; def?: boolean }[]) => {
     const fetched = await Promise.all(pls.map(async (pl) => {
       if (!/^https?:\/\//.test(pl.url)) return null;
-      const rr = await client.get(pl.url, {
-        headers: upstreamHeaders(s, 'manifest', undefined, new URL(pl.url)),
-      });
-      if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
-      const body = repairManifestBody(String(rr.data ?? ''));
-      return body.includes('#EXTM3U') ? { url: pl.url, body, label: pl.label } : null;
+      // /hls/ masters flip between the bound flavor (correct file id) and the
+      // default flavor (foreign file id + sprite playlists) per request.
+      // Refetch a few times with jitter and keep the first bound body.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const rr = await client.get(pl.url, {
+          headers: upstreamHeaders(s, 'manifest', undefined, new URL(pl.url)),
+          timeout: 20_000,
+        });
+        if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
+        const body = repairManifestBody(String(rr.data ?? ''));
+        if (!body.includes('#EXTM3U')) return null;
+        if (!isDefaultMaster(body, episodeId) || attempt === 3) {
+          return { url: pl.url, body, label: pl.label };
+        }
+        await new Promise((r) => setTimeout(r, 400 + Math.random() * 500));
+      }
+      return null;
     }));
     return fetched.filter((x): x is NonNullable<typeof x> => !!x);
   };
 
   for (const gw of gateways) {
-    s.gateway = gw;
-    let pls = await resolvePlaylists(s, gw, episodeId, token);
-    if (!pls.length) continue;
-    let ok = await fetchPls(pls);
-    let triedLegacy = false;
-    // /pv/hls/* is flaky upstream: it returns 200-empty bodies, or masters
-    // whose variant URIs have a collapsed authority ("https:///files/...").
-    // The legacy play.php → playlist.php → /hls/ flow still serves real
-    // masters, so fall back to it whenever the pv playlists prove unusable.
-    const tryLegacy = async () => {
-      if (triedLegacy) return false;
-      triedLegacy = true;
-      const legacy = await resolveLegacyPlaylists(s, gw, episodeId, token);
-      if (!legacy.length) return false;
-      pls = legacy;
-      ok = await fetchPls(legacy);
-      return ok.length > 0;
-    };
-    if (!ok.length && !(await tryLegacy())) continue;
-    if (!ok.length) continue;
-    sawMasters = true;
-    let { kept, keptVariants } = await filterDead(ok);
-    if (!kept.length && (await tryLegacy())) {
-      ({ kept, keptVariants } = await filterDead(ok));
+    // One dead gateway (DNS gone, connection reset) must never take down the
+    // whole scan — isolate failures per gateway and keep walking the list.
+    try {
+      if (!(await hostResolves(new URL(gw).hostname))) continue;
+      s.gateway = gw;
+      let pls = await resolvePlaylists(s, gw, episodeId, token);
+      if (!pls.length) continue;
+      let ok = await fetchPls(pls);
+      let triedLegacy = false;
+      // /pv/hls/* is flaky upstream: it returns 200-empty bodies, or masters
+      // whose variant URIs have a collapsed authority ("https:///files/...").
+      // The legacy play.php → playlist.php → /hls/ flow still serves real
+      // masters, so fall back to it whenever the pv playlists prove unusable.
+      const tryLegacy = async () => {
+        if (triedLegacy) return false;
+        triedLegacy = true;
+        const legacy = await resolveLegacyPlaylists(s, gw, episodeId, token);
+        if (!legacy.length) return false;
+        pls = legacy;
+        ok = await fetchPls(legacy);
+        return ok.length > 0;
+      };
+      if (!ok.length && !(await tryLegacy())) continue;
+      if (!ok.length) continue;
+      sawMasters = true;
+      let { kept, keptVariants } = await filterDead(ok);
+      if (!kept.length && (await tryLegacy())) {
+        ({ kept, keptVariants } = await filterDead(ok));
+      }
+      if (!kept.length) {
+        upstreamLog('stream', gw, 0, 'all-variants-dead');
+        continue; // this gateway's file copy is gone — try the next one
+      }
+      masters.push(...kept);
+      totalKept += keptVariants;
+      goodGw = gw;
+      if (!playlistTracks.length) playlistTracks = pls[0].tracks;
+      // A full ladder (3+ renditions) from one gateway is enough for playback —
+      // but exhaustive scans (background warm-up / failover) keep going so
+      // alternate copies land in liveVariants for segment failover.
+      if (!exhaustive && totalKept >= 3) break;
+    } catch (e) {
+      if (isDnsErr(e)) dnsDead.set(new URL(gw).hostname, Date.now() + DNS_TTL);
+      upstreamLog('stream', gw, 0, `scan-err:${String((e as Error)?.message ?? e).slice(0, 90)}`);
+      continue;
     }
-    if (!kept.length) {
-      upstreamLog('stream', gw, 0, 'all-variants-dead');
-      continue; // this gateway's file copy is gone — try the next one
-    }
-    masters.push(...kept);
-    totalKept += keptVariants;
-    goodGw = gw;
-    if (!playlistTracks.length) playlistTracks = pls[0].tracks;
-    // A full ladder (3+ renditions) from one gateway is enough for playback —
-    // but exhaustive scans (background warm-up / failover) keep going so
-    // alternate copies land in liveVariants for segment failover.
-    if (!exhaustive && totalKept >= 3) break;
   }
   if (goodGw) s.gateway = goodGw;
   noteLiveVariants(s.id, episodeId, type, liveVars);
