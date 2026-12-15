@@ -7,6 +7,45 @@ Streams are sourced from the NetMirror catalogue (`net*.cc` gateways) using a se
 <img width="1864" height="1030" alt="image" src="https://github.com/user-attachments/assets/e4e022d7-606f-4680-86e4-d21d8d8ad75f" />
 <img width="1864" height="1027" alt="image" src="https://github.com/user-attachments/assets/0e5e37c4-b1ad-45dc-82bd-d03192f12ea0" />
 
+## How to play a video
+
+Playback works the same on the hosted site and on localhost — the only difference is the URL you open and where the session is captured.
+
+### On the live site (`https://nm.nextmax.me`)
+
+1. **Capture a session first** (one-time, repeats when it expires):
+   - Install the extension: `chrome://extensions` → **Developer mode** → **Load unpacked** → select `extension/`.
+   - Set the adapter base URL in the popup to `https://nm.nextmax.me`.
+   - Browse any `net*.cc` site while logged in — the extension pushes fresh cookies to the adapter automatically. The popup shows `sid … · last capture … · boundTo=…` when it works.
+2. Open **https://nm.nextmax.me**, search or browse the rails, click any title → **Play**.
+3. For series, pick a season/episode — the player loads the HLS master through `/v1/stream/…` and proxies segments via `/v1/proxy/netmirror/…`.
+
+### On localhost (`http://localhost:3000`)
+
+1. `npm run dev` (or `npm run build && npm start`) with `.env` configured.
+2. Load `extension/` unpacked, set the adapter base URL to `http://localhost:3000`, browse `net*.cc` — the extension captures against your local server.
+3. Open **http://localhost:3000** and play exactly as on the live site. The bench player is at `/testing/player.html`.
+
+### Playing without the UI (API)
+
+Resolve any TMDB title to a streamable HLS URL:
+
+```bash
+# Any title by name — response JSON has sources[0].url (an HLS master)
+curl "https://nm.nextmax.me/v1/play?title=Dune&year=2024&type=movie"
+
+# Or by TMDB id
+curl "https://nm.nextmax.me/v1/movies/693134"
+curl "https://nm.nextmax.me/v1/tv/90228/play?season=1&episode=1"
+```
+
+Take `sources[0].url` from the JSON and feed it to any HLS player (VLC, mpv, hls.js). Catalogue ids from `/v1/browse` or `/v1/item/:id` also work via `/v1/item/:id/play`. Works identically on `http://localhost:3000` — just swap the host.
+
+### When playback fails
+
+- **`session_expired` / nothing plays** → re-capture: browse `net*.cc` in the browser again and let the extension push fresh cookies (or re-run the bookmarklet). Sessions live ~12 h of inactivity.
+- **`manifest_not_found` / `content_removed` (502)** → the title isn't in the upstream catalogue, or upstream is rate-limiting. Retry in a few minutes; background retries re-scan automatically.
+- **Video loads but no subtitles/audio** → tracks are embedded per-title; OpenSubtitles autofetch covers `/v1/subs/:tmdbId` when `OPENSUBTITLES_API_KEY` is set.
 
 ## Features
 
@@ -111,46 +150,6 @@ npm run browsers
 | `HEARTBEAT_MS` | no | Session heartbeat interval (default `60000`) |
 | `PROXY_TOKEN_KEY` | no | Secret for signing stream tokens |
 | `OPENSUBTITLES_API_KEY` | no | OpenSubtitles API key for `/v1/subs` autofetch (free at opensubtitles.com) |
-
-## How to play a video
-
-Playback works the same on the hosted site and on localhost — the only difference is the URL you open and where the session is captured.
-
-### On the live site (`https://nm.nextmax.me`)
-
-1. **Capture a session first** (one-time, repeats when it expires):
-   - Install the extension: `chrome://extensions` → **Developer mode** → **Load unpacked** → select `extension/`.
-   - Set the adapter base URL in the popup to `https://nm.nextmax.me`.
-   - Browse any `net*.cc` site while logged in — the extension pushes fresh cookies to the adapter automatically. The popup shows `sid … · last capture … · boundTo=…` when it works.
-2. Open **https://nm.nextmax.me**, search or browse the rails, click any title → **Play**.
-3. For series, pick a season/episode — the player loads the HLS master through `/v1/stream/…` and proxies segments via `/v1/proxy/netmirror/…`.
-
-### On localhost (`http://localhost:3000`)
-
-1. `npm run dev` (or `npm run build && npm start`) with `.env` configured.
-2. Load `extension/` unpacked, set the adapter base URL to `http://localhost:3000`, browse `net*.cc` — the extension captures against your local server.
-3. Open **http://localhost:3000** and play exactly as on the live site. The bench player is at `/testing/player.html`.
-
-### Playing without the UI (API)
-
-Resolve any TMDB title to a streamable HLS URL:
-
-```bash
-# Any title by name — response JSON has sources[0].url (an HLS master)
-curl "https://nm.nextmax.me/v1/play?title=Dune&year=2024&type=movie"
-
-# Or by TMDB id
-curl "https://nm.nextmax.me/v1/movies/693134"
-curl "https://nm.nextmax.me/v1/tv/90228/play?season=1&episode=1"
-```
-
-Take `sources[0].url` from the JSON and feed it to any HLS player (VLC, mpv, hls.js). Catalogue ids from `/v1/browse` or `/v1/item/:id` also work via `/v1/item/:id/play`. Works identically on `http://localhost:3000` — just swap the host.
-
-### When playback fails
-
-- **`session_expired` / nothing plays** → re-capture: browse `net*.cc` in the browser again and let the extension push fresh cookies (or re-run the bookmarklet). Sessions live ~12 h of inactivity.
-- **`manifest_not_found` / `content_removed` (502)** → the title isn't in the upstream catalogue, or upstream is rate-limiting. Retry in a few minutes; background retries re-scan automatically.
-- **Video loads but no subtitles/audio** → tracks are embedded per-title; OpenSubtitles autofetch covers `/v1/subs/:tmdbId` when `OPENSUBTITLES_API_KEY` is set.
 
 ## Commands
 
