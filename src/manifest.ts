@@ -16,6 +16,45 @@ function abs(uri: string, base: string): string {
   try { return new URL(uri, base).href; } catch { return uri; }
 }
 
+// Upstream sometimes emits URIs whose authority collapsed to nothing or a
+// single label — "https:///files/x", "//files/x", "https://files/x" — when
+// its CDN host template variable is blank. They parse as host "files" and
+// can never resolve (ENOTFOUND). Rebuild them on the playlist's dominant
+// CDN host, keeping the label as the first path segment.
+export function donorHost(body: string): string | null {
+  const counts = new Map<string, number>();
+  for (const m of body.matchAll(/https?:\/\/([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)/gi)) {
+    const h = m[1].toLowerCase();
+    counts.set(h, (counts.get(h) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+export function repairUri(uri: string, donor: string | null): string {
+  if (!donor) return uri;
+  const empty = /^https?:\/\/(\/\S*)/i.exec(uri); // scheme:///path
+  if (empty) return `https://${donor}${empty[1]}`;
+  const rel = /^(?:https?:)?\/\/([a-z0-9-]+)(?=\/|\?|#|$)(\/\S*)?/i.exec(uri); // //label/path
+  if (rel && !rel[1].includes('.')) return `https://${donor}/${rel[1]}${rel[2] ?? ''}`;
+  return uri;
+}
+
+// Rewrite every URI in a playlist body (bare lines + URI="..." attributes).
+export function repairManifestBody(body: string): string {
+  const donor = donorHost(body);
+  if (!donor) return body;
+  return body.split('\n').map((line) => {
+    const t = line.trim();
+    if (!t) return line;
+    if (t.startsWith('#')) {
+      return /URI="/i.test(t)
+        ? t.replace(/URI="([^"]*)"/gi, (_m, u: string) => `URI="${repairUri(u, donor)}"`)
+        : line;
+    }
+    return repairUri(t, donor);
+  }).join('\n');
+}
+
 function build(base: string, absolute: string, token: string, kind: ResourceKind): string {
   return `${base}/${kind}/${Buffer.from(absolute, 'utf8').toString('base64url')}?token=${token}`;
 }
@@ -24,6 +63,8 @@ export function rewriteManifest(
   manifest: string, playlistUrl: string, base: string, token: string,
 ): string {
   const lines = manifest.split(/\r?\n/);
+  const donor = donorHost(manifest);
+  const fix = (u: string) => abs(repairUri(u, donor), playlistUrl);
 
   // Upstream sometimes emits media URIs with an empty host —
   // URI="https:///files/<id>/a/0/0.m3u8" parses as host "files" and can never
@@ -69,13 +110,13 @@ export function rewriteManifest(
       out.push(
         URI_TAGS.has(tag) && /URI="/i.test(t)
           ? t.replace(/URI="([^"]*)"/i, (_m, u: string) =>
-              `URI="${build(base, abs(u, playlistUrl), token, kindOf(u, tag, t))}"`)
+              `URI="${build(base, fix(u), token, kindOf(u, tag, t))}"`)
           : line,
       );
       continue;
     }
 
-    out.push(build(base, abs(t, playlistUrl), token, kindOf(t)));
+    out.push(build(base, fix(t), token, kindOf(t)));
   }
 
   return out.join('\n');

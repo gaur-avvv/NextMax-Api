@@ -439,6 +439,24 @@ function parsePlaylistJson(text: string, base: string): ResolvedPlaylist[] {
   return out;
 }
 
+// Legacy play.php → playlist.php → /hls/<id>.m3u8 flow. The /pv/ endpoint
+// can return sources whose m3u8 bodies come back empty upstream; callers
+// use this as a fallback when the pv playlists prove unusable.
+export async function resolveLegacyPlaylists(
+  s: Session, gateway: string, episodeId: string, inToken: string,
+): Promise<ResolvedPlaylist[]> {
+  const plUrl = await resolveManifestUrl(s, gateway, episodeId, inToken);
+  if (!plUrl) return [];
+
+  const r = await apiClient.get(plUrl, {
+    headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
+    responseType: 'text',
+  });
+  if (r.status !== 200) return [];
+
+  return parsePlaylistJson(String(r.data ?? ''), gateway);
+}
+
 export async function resolvePlaylists(
   s: Session, gateway: string, episodeId: string, inToken: string,
 ): Promise<ResolvedPlaylist[]> {
@@ -458,16 +476,7 @@ export async function resolvePlaylists(
     } catch { /* try next base */ }
   }
 
-  const plUrl = await resolveManifestUrl(s, gateway, episodeId, inToken);
-  if (!plUrl) return [];
-
-  const r = await apiClient.get(plUrl, {
-    headers: { ...headers(s), 'Referer': `${s.origin}/home`, 'Accept-Encoding': 'identity' },
-    responseType: 'text',
-  });
-  if (r.status !== 200) return [];
-
-  return parsePlaylistJson(String(r.data ?? ''), gateway);
+  return resolveLegacyPlaylists(s, gateway, episodeId, inToken);
 }
 
 export async function resolvePlaylist(

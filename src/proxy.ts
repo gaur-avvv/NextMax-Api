@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config, SEG_CACHE_DIR, PREFETCH_MODE, PREFETCH_WINDOW, PREFETCH_CONCURRENCY, CACHE_MAX_BYTES, PREFETCH_IDLE_MS } from './config.js';
-import { rewriteManifest } from './manifest.js';
-import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolvePlaylists, type PlaylistTrack } from './netmirror.js';
+import { repairManifestBody, rewriteManifest } from './manifest.js';
+import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolveLegacyPlaylists, resolvePlaylists, type PlaylistTrack } from './netmirror.js';
 import { gatewayCandidates, getGateway, saveGateway } from './store.js';
 import { mintToken, verifyToken } from './token.js';
 import { pickUA } from './uas.js';
@@ -121,6 +121,7 @@ const plCache = new Map<string, { segs: string[]; at: number }>();
 const segToPl = new Map<string, { pl: string; idx: number }>();
 function cacheMediaPlaylist(plUrl: string, body: string, s?: Session) {
   if (body.includes('#EXT-X-STREAM-INF')) return; // master, not media
+  body = repairManifestBody(body); // fix collapsed-authority URIs before resolving
   const segs: string[] = [];
   for (const l of body.split('\n')) {
     const t = l.trim();
@@ -665,7 +666,17 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
         if (uri && !uri.startsWith('#')) probes.push({ i, uri });
       }
       const alive = await Promise.all(probes.map((p) => variantAlive(p.uri, m.url)));
-      const dead = new Set(probes.filter((_, k) => !alive[k]).map((p) => p.i));
+      // Upstream sometimes serves its DEFAULT master (in=unknown) whose
+      // variants point at an unrelated file id (e.g. files/220884 for any
+      // title). A variant whose /files/<id>/ doesn't match the requested
+      // episode is foreign content — never keep it.
+      const foreign = probes.map((p) => {
+        try {
+          const fid = /\/files\/([^/?#]+)\//.exec(new URL(p.uri, m.url).pathname)?.[1];
+          return !!fid && fid !== episodeId;
+        } catch { return false; }
+      });
+      const dead = new Set(probes.filter((_, k) => !alive[k] || foreign[k]).map((p) => p.i));
       const out: string[] = [];
       let n = 0;
       for (let i = 0; i < lines.length; i++) {
@@ -678,7 +689,7 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
         if (lines[i].startsWith('#EXT-X-STREAM-INF')) n++;
         out.push(lines[i]);
       }
-      for (const p of probes.filter((_, k) => alive[k])) {
+      for (const p of probes.filter((_, k) => alive[k] && !foreign[k])) {
         try {
           const abs = new URL(p.uri, m.url).href;
           const fm = /\/files\/([^/]+)\/([^/]+)\//.exec(new URL(abs).pathname);
@@ -696,23 +707,45 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
   const masters: { url: string; body: string; label?: string }[] = [];
   let playlistTracks: PlaylistTrack[] = [];
   let sawMasters = false, totalKept = 0, goodGw = '';
-  for (const gw of gateways) {
-    s.gateway = gw;
-    const pls = await resolvePlaylists(s, gw, episodeId, token);
-    if (!pls.length) continue;
+  const fetchPls = async (pls: { url: string; body?: string; label?: string; tracks?: PlaylistTrack[]; def?: boolean }[]) => {
     const fetched = await Promise.all(pls.map(async (pl) => {
       if (!/^https?:\/\//.test(pl.url)) return null;
       const rr = await client.get(pl.url, {
         headers: upstreamHeaders(s, 'manifest', undefined, new URL(pl.url)),
       });
       if (rr.status !== 200) { rr.data?.destroy?.(); return null; }
-      const body = String(rr.data ?? '');
+      const body = repairManifestBody(String(rr.data ?? ''));
       return body.includes('#EXTM3U') ? { url: pl.url, body, label: pl.label } : null;
     }));
-    const ok = fetched.filter((x): x is NonNullable<typeof x> => !!x);
+    return fetched.filter((x): x is NonNullable<typeof x> => !!x);
+  };
+
+  for (const gw of gateways) {
+    s.gateway = gw;
+    let pls = await resolvePlaylists(s, gw, episodeId, token);
+    if (!pls.length) continue;
+    let ok = await fetchPls(pls);
+    let triedLegacy = false;
+    // /pv/hls/* is flaky upstream: it returns 200-empty bodies, or masters
+    // whose variant URIs have a collapsed authority ("https:///files/...").
+    // The legacy play.php → playlist.php → /hls/ flow still serves real
+    // masters, so fall back to it whenever the pv playlists prove unusable.
+    const tryLegacy = async () => {
+      if (triedLegacy) return false;
+      triedLegacy = true;
+      const legacy = await resolveLegacyPlaylists(s, gw, episodeId, token);
+      if (!legacy.length) return false;
+      pls = legacy;
+      ok = await fetchPls(legacy);
+      return ok.length > 0;
+    };
+    if (!ok.length && !(await tryLegacy())) continue;
     if (!ok.length) continue;
     sawMasters = true;
-    const { kept, keptVariants } = await filterDead(ok);
+    let { kept, keptVariants } = await filterDead(ok);
+    if (!kept.length && (await tryLegacy())) {
+      ({ kept, keptVariants } = await filterDead(ok));
+    }
     if (!kept.length) {
       upstreamLog('stream', gw, 0, 'all-variants-dead');
       continue; // this gateway's file copy is gone — try the next one
