@@ -9,3 +9,16 @@ Thumbs.db
 data/
 .vercel
 .env*
+
+# debug artifacts
+.token.txt
+*.m3u8
+*.bin
+*.har
+dbg-*.out
+probe-*.txt
+segurl.txt
+ids.txt
+u720.txt
+m3u8.txt
+pv-hls.out
