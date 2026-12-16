@@ -55,6 +55,16 @@ export function repairManifestBody(body: string): string {
   }).join('\n');
 }
 
+// Sprite/thumbnail playlists carry #EXT-X-IMAGES-ONLY or list only image
+// segments (.jpg/.webp/...). They return 200 + EXTINF, so naive liveness
+// checks pass them — but they are not playable video.
+export function isSpritePlaylist(body: string): boolean {
+  if (/#EXT-X-IMAGES-ONLY/i.test(body)) return true;
+  const segs = body.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  if (!segs.length) return false;
+  return segs.every((l) => /\.(jpe?g|webp|png|avif)(\?|#|$)/i.test(l));
+}
+
 function build(base: string, absolute: string, token: string, kind: ResourceKind): string {
   return `${base}/${kind}/${Buffer.from(absolute, 'utf8').toString('base64url')}?token=${token}`;
 }

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config, SEG_CACHE_DIR, PREFETCH_MODE, PREFETCH_WINDOW, PREFETCH_CONCURRENCY, CACHE_MAX_BYTES, PREFETCH_IDLE_MS } from './config.js';
-import { repairManifestBody, rewriteManifest } from './manifest.js';
+import { isSpritePlaylist, repairManifestBody, rewriteManifest } from './manifest.js';
 import { client, discoverGateway, KNOWN_GATEWAYS, mintInToken, resolveLegacyPlaylists, resolvePlaylists, type PlaylistTrack } from './netmirror.js';
 import { gatewayCandidates, getGateway, saveGateway } from './store.js';
 import { mintToken, verifyToken } from './token.js';
@@ -554,6 +554,15 @@ proxy.get('/v1/proxy/netmirror/:kind/:payload', h(async (req, res) => {
       }
     }
 
+    // Sprite playlists (image-only segments) pass the EXTM3U check but are
+    // not playable video — masters built before the preflight fix can still
+    // reference them. 404 so hls.js drops the level instead of playing JPEGs.
+    if (!body.includes('#EXT-X-STREAM-INF') && isSpritePlaylist(body)) {
+      if (await failoverManifest(req, res, session, parsed)) return;
+      upstreamLog(kind, target, 200, 'sprite_playlist');
+      return res.status(404).json({ error: 'sprite_playlist' });
+    }
+
     cacheMediaPlaylist(target, body, session);
     if (plBodyCache.size > 60) plBodyCache.delete(plBodyCache.keys().next().value!);
     plBodyCache.set(target, { body, at: Date.now() });
@@ -668,7 +677,8 @@ async function scanLiveSources(s: Session, episodeId: string, type: 'm' | 't', e
         // Edge nodes disagree on dead files — one 200 isn't proof. Require a
         // real media playlist and retry once before believing it.
         const ok = r.status === 200 && body.includes('#EXTM3U')
-          && (body.includes('#EXTINF') || body.includes('#EXT-X-TARGETDURATION'));
+          && (body.includes('#EXTINF') || body.includes('#EXT-X-TARGETDURATION'))
+          && !isSpritePlaylist(body);
         upstreamLog('preflight', abs, r.status, ok ? '' : `dead:${body.slice(0, 60).replace(/\n/g, ' ')}`);
         return ok;
       }).catch((e) => { upstreamLog('preflight', abs, 0, `err:${String(e?.message ?? e).slice(0, 60)}`); return false; });
@@ -908,7 +918,8 @@ async function failoverSamePath(
         timeout: 8000,
       });
       const body = String(pr.data ?? '');
-      const ok = pr.status === 200 && body.includes('#EXTM3U') && !body.includes('#EXT-X-STREAM-INF');
+      const ok = pr.status === 200 && body.includes('#EXTM3U') && !body.includes('#EXT-X-STREAM-INF')
+        && !isSpritePlaylist(body);
       (pr.data as { destroy?: () => void })?.destroy?.();
       return ok ? u : null;
     } catch { return null; }
@@ -966,7 +977,7 @@ async function failoverSegment(
       });
       if (pr.status !== 200) { pr.data?.destroy?.(); continue; }
       const body = String(pr.data ?? '');
-      if (!body.includes('#EXTM3U') || body.includes('#EXT-X-STREAM-INF')) continue;
+      if (!body.includes('#EXTM3U') || body.includes('#EXT-X-STREAM-INF') || isSpritePlaylist(body)) continue;
       const segs = body.split('\n').map((l) => l.trim())
         .filter((l) => l && !l.startsWith('#'))
         .map((l) => new URL(l, altPl.href).href);
