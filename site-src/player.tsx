@@ -20,9 +20,9 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} }
 const BUFFER_PRESETS = {
   // Upstream purges segments in ~90s bursts — the buffer must be deeper than
   // the longest expected dead window or every burst freezes playback.
-  low:    { maxBufferLength: 30, maxMaxBufferLength: 90,  backBufferLength: 30,  maxBufferSize: 60 * 1024 * 1024 },
-  normal: { maxBufferLength: 90, maxMaxBufferLength: 300, backBufferLength: 90,  maxBufferSize: 160 * 1024 * 1024 },
-  high:   { maxBufferLength: 150, maxMaxBufferLength: 600, backBufferLength: 150, maxBufferSize: 320 * 1024 * 1024 },
+  low:    { maxBufferLength: 90,  maxMaxBufferLength: 240,  backBufferLength: 60,  maxBufferSize: 120 * 1024 * 1024 },
+  normal: { maxBufferLength: 240, maxMaxBufferLength: 900,  backBufferLength: 180, maxBufferSize: 480 * 1024 * 1024 },
+  high:   { maxBufferLength: 420, maxMaxBufferLength: 1800, backBufferLength: 300, maxBufferSize: 960 * 1024 * 1024 },
 };
 // Seed ABR from the real radio (Network Information API) instead of a
 // constant — WiFi vs cellular can differ 50x. 500k is hls.js's default anyway.
